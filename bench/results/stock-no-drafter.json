@@ -1,0 +1,87 @@
+{
+ "seeds": 1,
+ "max_tokens": 500,
+ "prompts": {
+  "write code": [
+   {
+    "tokens": 500,
+    "ms": 10832.674,
+    "steps": 500,
+    "prompt_tokens": 36,
+    "prompt_ms": 93.12
+   }
+  ],
+  "edit code": [
+   {
+    "tokens": 500,
+    "ms": 10903.971,
+    "steps": 500,
+    "prompt_tokens": 227,
+    "prompt_ms": 206.825
+   }
+  ],
+  "explain code": [
+   {
+    "tokens": 500,
+    "ms": 11065.943,
+    "steps": 500,
+    "prompt_tokens": 222,
+    "prompt_ms": 205.441
+   }
+  ],
+  "math": [
+   {
+    "tokens": 500,
+    "ms": 10644.714,
+    "steps": 500,
+    "prompt_tokens": 60,
+    "prompt_ms": 108.054
+   }
+  ],
+  "json": [
+   {
+    "tokens": 500,
+    "ms": 10656.958,
+    "steps": 500,
+    "prompt_tokens": 42,
+    "prompt_ms": 98.063
+   }
+  ],
+  "shell": [
+   {
+    "tokens": 500,
+    "ms": 10654.158,
+    "steps": 500,
+    "prompt_tokens": 46,
+    "prompt_ms": 100.437
+   }
+  ],
+  "prose": [
+   {
+    "tokens": 500,
+    "ms": 10646.274,
+    "steps": 500,
+    "prompt_tokens": 28,
+    "prompt_ms": 86.038
+   }
+  ],
+  "advice": [
+   {
+    "tokens": 500,
+    "ms": 10654.72,
+    "steps": 500,
+    "prompt_tokens": 31,
+    "prompt_ms": 92.618
+   }
+  ],
+  "long context": [
+   {
+    "tokens": 500,
+    "ms": 12085.952,
+    "steps": 500,
+    "prompt_tokens": 25151,
+    "prompt_ms": 17551.397
+   }
+  ]
+ }
+}
