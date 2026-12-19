@@ -66,6 +66,7 @@ You need:
 - About 19 GB of disk space
 
 ```bash
+git clone https://github.com/NevermindNilas/glimmer-turbo && cd glimmer-turbo
 ./install.sh     # fetches and patches llama.cpp, builds it (about 6 minutes on a 13700K), downloads 17.6 GB of model files
 ./run.sh         # starts the server
 ```
