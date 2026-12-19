@@ -139,7 +139,10 @@ output layer (averages and six main directions of its hidden state). They contai
 - One request at a time gets the full speed. With `-np 2` or more the server falls back to plain drafts.
 - The fast paths are written for Muse Glimmer 1.5 INT4 with its DFlash2 drafter and a q8_0 cache. Other models and settings
   run on normal llama.cpp code.
-- Vision was not tested. The longest context tested was about 46,000 tokens.
+- Images and video only got a quick test (one image, one short video, both read correctly). They need Meta's `mmproj` file, which
+  the installer does not download: `./run.sh --mmproj mmproj-Muse-Glimmer-1.5-30B-INT4.gguf --no-mmproj-offload`. This reads
+  pictures on the CPU, which is slow (20 seconds for one image) but needs no extra VRAM.
+- The longest context tested was about 46,000 tokens.
 - 300 tokens per second is reached on some answers, not on average. Reading the weights once takes about 15 ms per step, so
   more needs a drafter that guesses better.
 

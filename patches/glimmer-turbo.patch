@@ -1,5 +1,5 @@
 diff --git a/common/CMakeLists.txt b/common/CMakeLists.txt
-index 592758d..4e36999 100644
+index 592758d21..4e36999f0 100644
 --- a/common/CMakeLists.txt
 +++ b/common/CMakeLists.txt
 @@ -109,6 +109,8 @@ add_library(${TARGET}
@@ -12,7 +12,7 @@ index 592758d..4e36999 100644
      speculative.h
      subproc.cpp
 diff --git a/common/common.cpp b/common/common.cpp
-index 7fd7cb1..7e47829 100644
+index 7fd7cb119..7e4782908 100644
 --- a/common/common.cpp
 +++ b/common/common.cpp
 @@ -2140,6 +2140,14 @@ void common_memory::seq_add(llama_seq_id seq_id, llama_pos p0, llama_pos p1, lla
@@ -41,7 +41,7 @@ index 7fd7cb1..7e47829 100644
  
      return res;
 diff --git a/common/common.h b/common/common.h
-index 57c1e6f..e221eaa 100644
+index 57c1e6f95..e221eaaa1 100644
 --- a/common/common.h
 +++ b/common/common.h
 @@ -1140,6 +1140,9 @@ struct common_memory {
@@ -63,7 +63,7 @@ index 57c1e6f..e221eaa 100644
          int32_t      state_row = -1; // see set_embd_state_row(), -1 if none
      };
 diff --git a/common/sampling.cpp b/common/sampling.cpp
-index 078bfd9..7ce4da2 100644
+index 078bfd984..7ce4da2e6 100644
 --- a/common/sampling.cpp
 +++ b/common/sampling.cpp
 @@ -1,3 +1,5 @@
@@ -388,7 +388,7 @@ index 078bfd9..7ce4da2 100644
  
      return result;
 diff --git a/common/sampling.h b/common/sampling.h
-index f19bd27..7edeec6 100644
+index f19bd27c4..7edeec6d3 100644
 --- a/common/sampling.h
 +++ b/common/sampling.h
 @@ -3,6 +3,7 @@
@@ -417,7 +417,7 @@ index f19bd27..7edeec6 100644
  
 diff --git a/common/spec-tree-model.inc b/common/spec-tree-model.inc
 new file mode 100644
-index 0000000..b974195
+index 000000000..b974195ef
 --- /dev/null
 +++ b/common/spec-tree-model.inc
 @@ -0,0 +1,119 @@
@@ -542,7 +542,7 @@ index 0000000..b974195
 +-0.111323f, 0.681978f, 0.00235686f,
 diff --git a/common/spec-tree.cpp b/common/spec-tree.cpp
 new file mode 100644
-index 0000000..30237cf
+index 000000000..30237cffc
 --- /dev/null
 +++ b/common/spec-tree.cpp
 @@ -0,0 +1,472 @@
@@ -1020,7 +1020,7 @@ index 0000000..30237cf
 +}
 diff --git a/common/spec-tree.h b/common/spec-tree.h
 new file mode 100644
-index 0000000..f83fc19
+index 000000000..f83fc197b
 --- /dev/null
 +++ b/common/spec-tree.h
 @@ -0,0 +1,94 @@
@@ -1119,7 +1119,7 @@ index 0000000..f83fc19
 +    std::vector<float> model;
 +};
 diff --git a/common/speculative.cpp b/common/speculative.cpp
-index 79ca8d5..c4b63ad 100644
+index 79ca8d56b..c4b63ad47 100644
 --- a/common/speculative.cpp
 +++ b/common/speculative.cpp
 @@ -1,3 +1,4 @@
@@ -1239,7 +1239,7 @@ index 79ca8d5..c4b63ad 100644
                          SPC_DBG("truncating draft to %d tokens\n", dp.n_max);
                          result.resize(dp.n_max);
 diff --git a/common/speculative.h b/common/speculative.h
-index 949114f..b40c171 100644
+index 949114f35..b40c17193 100644
 --- a/common/speculative.h
 +++ b/common/speculative.h
 @@ -2,6 +2,7 @@
@@ -1264,7 +1264,7 @@ index 949114f..b40c171 100644
  common_speculative_draft_params & common_speculative_get_draft_params(common_speculative * spec, llama_seq_id seq_id);
 diff --git a/ggml/include/ggml-lprof.h b/ggml/include/ggml-lprof.h
 new file mode 100644
-index 0000000..26542de
+index 000000000..26542de90
 --- /dev/null
 +++ b/ggml/include/ggml-lprof.h
 @@ -0,0 +1,37 @@
@@ -1306,7 +1306,7 @@ index 0000000..26542de
 +};
 +#endif
 diff --git a/ggml/include/ggml-rpc.h b/ggml/include/ggml-rpc.h
-index fd97b3a..c0d80ce 100644
+index fd97b3a87..c0d80ce90 100644
 --- a/ggml/include/ggml-rpc.h
 +++ b/ggml/include/ggml-rpc.h
 @@ -8,10 +8,10 @@ extern "C" {
@@ -1323,7 +1323,7 @@ index fd97b3a..c0d80ce 100644
  
  #define GGML_RPC_MAX_SERVERS       16
 diff --git a/ggml/include/ggml.h b/ggml/include/ggml.h
-index 9a824d4..cd9c13d 100644
+index 9a824d401..cd9c13dce 100644
 --- a/ggml/include/ggml.h
 +++ b/ggml/include/ggml.h
 @@ -260,6 +260,9 @@ extern "C" {
@@ -1405,7 +1405,7 @@ index 9a824d4..cd9c13d 100644
      //
      // q:       [n_embd_idx, n_head_idx, n_batch, ne3 ]
 diff --git a/ggml/src/CMakeLists.txt b/ggml/src/CMakeLists.txt
-index 20de5a8..74e56d1 100644
+index 20de5a864..74e56d100 100644
 --- a/ggml/src/CMakeLists.txt
 +++ b/ggml/src/CMakeLists.txt
 @@ -197,6 +197,7 @@ add_library(ggml-base
@@ -1417,7 +1417,7 @@ index 20de5a8..74e56d1 100644
              ggml-quants.c
              ggml-quants.h
 diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
-index 019f414..2321ebc 100644
+index 019f4141c..2321ebc42 100644
 --- a/ggml/src/ggml-backend.cpp
 +++ b/ggml/src/ggml-backend.cpp
 @@ -8,6 +8,7 @@
@@ -1509,7 +1509,7 @@ index 019f414..2321ebc 100644
      ggml_gallocr_free(sched->galloc);
      ggml_free(sched->ctx);
 diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
-index dc1a349..4d44088 100644
+index dc1a34978..4d440882f 100644
 --- a/ggml/src/ggml-cpu/ggml-cpu.c
 +++ b/ggml/src/ggml-cpu/ggml-cpu.c
 @@ -2288,6 +2288,18 @@ static void ggml_compute_forward(struct ggml_compute_params * params, struct ggm
@@ -1542,7 +1542,7 @@ index dc1a349..4d44088 100644
                  n_tasks = n_threads;
              } break;
 diff --git a/ggml/src/ggml-cpu/ops.cpp b/ggml/src/ggml-cpu/ops.cpp
-index eccb836..a92014d 100644
+index eccb836ab..a92014d64 100644
 --- a/ggml/src/ggml-cpu/ops.cpp
 +++ b/ggml/src/ggml-cpu/ops.cpp
 @@ -9,6 +9,7 @@
@@ -1669,7 +1669,7 @@ index eccb836..a92014d 100644
  
  void ggml_compute_forward_lightning_indexer(
 diff --git a/ggml/src/ggml-cpu/ops.h b/ggml/src/ggml-cpu/ops.h
-index 22017df..cd38daf 100644
+index 22017df70..cd38daf08 100644
 --- a/ggml/src/ggml-cpu/ops.h
 +++ b/ggml/src/ggml-cpu/ops.h
 @@ -105,6 +105,9 @@ void ggml_compute_forward_solve_tri(const struct ggml_compute_params * params, s
@@ -1684,7 +1684,7 @@ index 22017df..cd38daf 100644
  void ggml_compute_forward_dsv4_hc_post(const struct ggml_compute_params * params, struct ggml_tensor * dst);
 diff --git a/ggml/src/ggml-cuda/bf16.cu b/ggml/src/ggml-cuda/bf16.cu
 new file mode 100644
-index 0000000..3cccba4
+index 000000000..3cccba4d8
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/bf16.cu
 @@ -0,0 +1,28 @@
@@ -1718,7 +1718,7 @@ index 0000000..3cccba4
 +}
 diff --git a/ggml/src/ggml-cuda/bf16.cuh b/ggml/src/ggml-cuda/bf16.cuh
 new file mode 100644
-index 0000000..5e33071
+index 000000000..5e33071a0
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/bf16.cuh
 @@ -0,0 +1,109 @@
@@ -1832,7 +1832,7 @@ index 0000000..5e33071
 +    }
 +}
 diff --git a/ggml/src/ggml-cuda/common-context.cuh b/ggml/src/ggml-cuda/common-context.cuh
-index 5d581c0..cff8009 100644
+index 5d581c081..cff80090b 100644
 --- a/ggml/src/ggml-cuda/common-context.cuh
 +++ b/ggml/src/ggml-cuda/common-context.cuh
 @@ -112,8 +112,13 @@ struct ggml_cuda_pool_alloc {
@@ -1862,7 +1862,7 @@ index 5d581c0..cff8009 100644
  };
 diff --git a/ggml/src/ggml-cuda/dflash2-attn.cu b/ggml/src/ggml-cuda/dflash2-attn.cu
 new file mode 100644
-index 0000000..6d3c04a
+index 000000000..6d3c04aa2
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/dflash2-attn.cu
 @@ -0,0 +1,338 @@
@@ -2206,7 +2206,7 @@ index 0000000..6d3c04a
 +}
 diff --git a/ggml/src/ggml-cuda/dflash2-fuse.cu b/ggml/src/ggml-cuda/dflash2-fuse.cu
 new file mode 100644
-index 0000000..68d0c8b
+index 000000000..68d0c8b9f
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/dflash2-fuse.cu
 @@ -0,0 +1,458 @@
@@ -2670,7 +2670,7 @@ index 0000000..68d0c8b
 +}
 diff --git a/ggml/src/ggml-cuda/dflash2.cu b/ggml/src/ggml-cuda/dflash2.cu
 new file mode 100644
-index 0000000..52cb5b1
+index 000000000..52cb5b1c5
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/dflash2.cu
 @@ -0,0 +1,595 @@
@@ -3271,7 +3271,7 @@ index 0000000..52cb5b1
 +}
 diff --git a/ggml/src/ggml-cuda/dflash2.cuh b/ggml/src/ggml-cuda/dflash2.cuh
 new file mode 100644
-index 0000000..99c6600
+index 000000000..99c660072
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/dflash2.cuh
 @@ -0,0 +1,24 @@
@@ -3300,7 +3300,7 @@ index 0000000..99c6600
 +int  ggml_cuda_dflash2_try_fuse(ggml_backend_cuda_context & ctx, const ggml_cgraph * cgraph, int i);
 +void ggml_cuda_dflash2_alloc_deps(const ggml_cgraph * cgraph, ggml_backend_graph_optimize_params * params);
 diff --git a/ggml/src/ggml-cuda/fattn.cu b/ggml/src/ggml-cuda/fattn.cu
-index 7eb4934..e8de5e0 100644
+index 7eb493455..e8de5e0bf 100644
 --- a/ggml/src/ggml-cuda/fattn.cu
 +++ b/ggml/src/ggml-cuda/fattn.cu
 @@ -7,6 +7,8 @@
@@ -3324,7 +3324,7 @@ index 7eb4934..e8de5e0 100644
          case BEST_FATTN_KERNEL_NONE:
              GGML_ABORT("fatal error");
 diff --git a/ggml/src/ggml-cuda/fusion.cu b/ggml/src/ggml-cuda/fusion.cu
-index 24d8518..1788b63 100644
+index 24d8518ec..1788b63c6 100644
 --- a/ggml/src/ggml-cuda/fusion.cu
 +++ b/ggml/src/ggml-cuda/fusion.cu
 @@ -14,11 +14,14 @@
@@ -3408,7 +3408,7 @@ index 24d8518..1788b63 100644
          }
          auto it = producers.find(ggml_cuda_convert_producer(src1));
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index e57a2c3..d90ac4a 100644
+index e57a2c3ee..d90ac4a18 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
 @@ -1,3 +1,4 @@
@@ -3602,7 +3602,7 @@ index e57a2c3..d90ac4a 100644
          return (void *)ggml_backend_cuda_comm_init;
      }
 diff --git a/ggml/src/ggml-cuda/mm.cu b/ggml/src/ggml-cuda/mm.cu
-index ab73945..c7b5a54 100644
+index ab739452d..c7b5a546b 100644
 --- a/ggml/src/ggml-cuda/mm.cu
 +++ b/ggml/src/ggml-cuda/mm.cu
 @@ -9,6 +9,8 @@
@@ -3631,7 +3631,7 @@ index ab73945..c7b5a54 100644
      if (ggml_get_src_scale(dst, 0) != nullptr && !scale_folded) {
 diff --git a/ggml/src/ggml-cuda/smallops-fattn.cuh b/ggml/src/ggml-cuda/smallops-fattn.cuh
 new file mode 100644
-index 0000000..ed74222
+index 000000000..ed74222ba
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/smallops-fattn.cuh
 @@ -0,0 +1,399 @@
@@ -4036,7 +4036,7 @@ index 0000000..ed74222
 +}
 diff --git a/ggml/src/ggml-cuda/smallops-kernels.cuh b/ggml/src/ggml-cuda/smallops-kernels.cuh
 new file mode 100644
-index 0000000..b50c665
+index 000000000..b50c66558
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/smallops-kernels.cuh
 @@ -0,0 +1,254 @@
@@ -4296,7 +4296,7 @@ index 0000000..b50c665
 +}
 diff --git a/ggml/src/ggml-cuda/smallops-topk.cu b/ggml/src/ggml-cuda/smallops-topk.cu
 new file mode 100644
-index 0000000..eed2e73
+index 000000000..eed2e7328
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/smallops-topk.cu
 @@ -0,0 +1,182 @@
@@ -4484,7 +4484,7 @@ index 0000000..eed2e73
 +}
 diff --git a/ggml/src/ggml-cuda/smallops.cu b/ggml/src/ggml-cuda/smallops.cu
 new file mode 100644
-index 0000000..be8f2af
+index 000000000..be8f2afd9
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/smallops.cu
 @@ -0,0 +1,478 @@
@@ -4968,7 +4968,7 @@ index 0000000..be8f2af
 +}
 diff --git a/ggml/src/ggml-cuda/smallops.cuh b/ggml/src/ggml-cuda/smallops.cuh
 new file mode 100644
-index 0000000..fc9d0e3
+index 000000000..fc9d0e358
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/smallops.cuh
 @@ -0,0 +1,30 @@
@@ -5004,7 +5004,7 @@ index 0000000..fc9d0e3
 +void ggml_backend_cuda_top_k_get_row(ggml_backend_t backend, int64_t row, float * dst);
 diff --git a/ggml/src/ggml-cuda/u4-kernels.cuh b/ggml/src/ggml-cuda/u4-kernels.cuh
 new file mode 100644
-index 0000000..5042548
+index 000000000..5042548d2
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/u4-kernels.cuh
 @@ -0,0 +1,386 @@
@@ -5396,7 +5396,7 @@ index 0000000..5042548
 +}
 diff --git a/ggml/src/ggml-cuda/u4.cu b/ggml/src/ggml-cuda/u4.cu
 new file mode 100644
-index 0000000..7770f43
+index 000000000..7770f4369
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/u4.cu
 @@ -0,0 +1,362 @@
@@ -5764,7 +5764,7 @@ index 0000000..7770f43
 +}
 diff --git a/ggml/src/ggml-cuda/u4.cuh b/ggml/src/ggml-cuda/u4.cuh
 new file mode 100644
-index 0000000..ecd2813
+index 000000000..ecd281310
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/u4.cuh
 @@ -0,0 +1,63 @@
@@ -5833,7 +5833,7 @@ index 0000000..ecd2813
 +}
 diff --git a/ggml/src/ggml-lprof.cpp b/ggml/src/ggml-lprof.cpp
 new file mode 100644
-index 0000000..729efce
+index 000000000..729efcee8
 --- /dev/null
 +++ b/ggml/src/ggml-lprof.cpp
 @@ -0,0 +1,45 @@
@@ -5883,7 +5883,7 @@ index 0000000..729efce
 +    g_data.clear();
 +}
 diff --git a/ggml/src/ggml.c b/ggml/src/ggml.c
-index 741da34..78acf04 100644
+index 741da34e4..78acf040c 100644
 --- a/ggml/src/ggml.c
 +++ b/ggml/src/ggml.c
 @@ -942,6 +942,12 @@ static const struct ggml_type_traits type_traits[GGML_TYPE_COUNT] = {
@@ -6052,7 +6052,7 @@ index 741da34..78acf04 100644
  
  struct ggml_tensor * ggml_dsv4_hc_comb(
 diff --git a/src/llama-batch.cpp b/src/llama-batch.cpp
-index 06e63b4..38f29f1 100644
+index 06e63b478..38f29f19b 100644
 --- a/src/llama-batch.cpp
 +++ b/src/llama-batch.cpp
 @@ -290,6 +290,22 @@ bool llama_batch_allocr::init(
@@ -6158,7 +6158,7 @@ index 06e63b4..38f29f1 100644
  
  void llama_batch_compat::init(llama_batch_ext & dst, const llama_batch & batch_inp, size_t n_embd_row) {
 diff --git a/src/llama-batch.h b/src/llama-batch.h
-index 7a9152e..9a02c0b 100644
+index 7a9152ef5..9a02c0b72 100644
 --- a/src/llama-batch.h
 +++ b/src/llama-batch.h
 @@ -63,6 +63,7 @@ struct llama_ubatch {
@@ -6204,7 +6204,7 @@ index 7a9152e..9a02c0b 100644
      using pos_set_t = std::set<llama_pos>;
      using seq_cpl_t = std::vector<bool>;
 diff --git a/src/llama-context.cpp b/src/llama-context.cpp
-index 454d4fe..015abfc 100644
+index 454d4fe9e..015abfc02 100644
 --- a/src/llama-context.cpp
 +++ b/src/llama-context.cpp
 @@ -1,3 +1,4 @@
@@ -6545,7 +6545,7 @@ index 454d4fe..015abfc 100644
          llama_memory_t mem,
            llama_seq_id seq_id,
 diff --git a/src/llama-context.h b/src/llama-context.h
-index 6d96a34..609be16 100644
+index 6d96a3436..609be1629 100644
 --- a/src/llama-context.h
 +++ b/src/llama-context.h
 @@ -56,7 +56,7 @@ struct llama_context {
@@ -6597,7 +6597,7 @@ index 6d96a34..609be16 100644
      ggml_backend_buffer_ptr buf_output;
  
 diff --git a/src/llama-ext.h b/src/llama-ext.h
-index 72fd4fd..2cb718d 100644
+index 72fd4fdb4..2cb718da8 100644
 --- a/src/llama-ext.h
 +++ b/src/llama-ext.h
 @@ -203,6 +203,15 @@ LLAMA_API uint32_t llama_n_spans_max(const struct llama_context * ctx);
@@ -6634,7 +6634,7 @@ index 72fd4fd..2cb718d 100644
  LLAMA_API uint32_t llama_model_n_tokens_delay(const struct llama_model * model);
  
 diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
-index 167a136..45f8d42 100644
+index 167a13688..45f8d424d 100644
 --- a/src/llama-graph.cpp
 +++ b/src/llama-graph.cpp
 @@ -1,3 +1,4 @@
@@ -6721,7 +6721,7 @@ index 167a136..45f8d42 100644
      // TODO: use inp->tokens and inp->embd once ggml_build_forward_select allows it
      const bool has_mixed = llm_arch_supports_mixed_batch(model.arch) && cparams.ctx_type == LLAMA_CONTEXT_TYPE_DEFAULT;
 diff --git a/src/llama-graph.h b/src/llama-graph.h
-index c4cf62d..18cfac6 100644
+index c4cf62d30..18cfac65b 100644
 --- a/src/llama-graph.h
 +++ b/src/llama-graph.h
 @@ -147,8 +147,12 @@ public:
@@ -6746,7 +6746,7 @@ index c4cf62d..18cfac6 100644
  
      // fill every token of a sequence with the mask row of its first token (dspark draft blocks)
 diff --git a/src/llama-kv-cache-dsv4.cpp b/src/llama-kv-cache-dsv4.cpp
-index 69d18b2..fb9db79 100644
+index 69d18b223..fb9db797f 100644
 --- a/src/llama-kv-cache-dsv4.cpp
 +++ b/src/llama-kv-cache-dsv4.cpp
 @@ -171,6 +171,7 @@ static llama_ubatch dsv4_build_raw_write_ubatch(const llama_ubatch & ubatch) {
@@ -6758,7 +6758,7 @@ index 69d18b2..fb9db79 100644
      };
  
 diff --git a/src/llama-kv-cache-iswa.cpp b/src/llama-kv-cache-iswa.cpp
-index 8ce8e01..4feab9e 100644
+index 8ce8e0165..4feab9e9a 100644
 --- a/src/llama-kv-cache-iswa.cpp
 +++ b/src/llama-kv-cache-iswa.cpp
 @@ -129,6 +129,13 @@ void llama_kv_cache_iswa::seq_keep(llama_seq_id seq_id) {
@@ -6776,7 +6776,7 @@ index 8ce8e01..4feab9e 100644
      kv_base->seq_add(seq_id, p0, p1, shift);
      kv_swa ->seq_add(seq_id, p0, p1, shift);
 diff --git a/src/llama-kv-cache-iswa.h b/src/llama-kv-cache-iswa.h
-index 65aba2a..240b684 100644
+index 65aba2af7..240b6843f 100644
 --- a/src/llama-kv-cache-iswa.h
 +++ b/src/llama-kv-cache-iswa.h
 @@ -70,6 +70,7 @@ public:
@@ -6788,7 +6788,7 @@ index 65aba2a..240b684 100644
      void seq_div (llama_seq_id seq_id,                              llama_pos p0, llama_pos p1, int d) override;
  
 diff --git a/src/llama-kv-cache.cpp b/src/llama-kv-cache.cpp
-index 129bb6d..4d2fdc4 100644
+index 129bb6da5..4d2fdc489 100644
 --- a/src/llama-kv-cache.cpp
 +++ b/src/llama-kv-cache.cpp
 @@ -1,3 +1,4 @@
@@ -7069,7 +7069,7 @@ index 129bb6d..4d2fdc4 100644
  }
  
 diff --git a/src/llama-kv-cache.h b/src/llama-kv-cache.h
-index bf14ad6..4b6f501 100644
+index bf14ad6f2..4b6f501d0 100644
 --- a/src/llama-kv-cache.h
 +++ b/src/llama-kv-cache.h
 @@ -140,6 +140,7 @@ public:
@@ -7120,7 +7120,7 @@ index bf14ad6..4b6f501 100644
 +    mutable uint32_t n_kv_rows = 0;
  };
 diff --git a/src/llama-kv-cells.h b/src/llama-kv-cells.h
-index 488c6cb..39308e9 100644
+index 488c6cbef..39308e9be 100644
 --- a/src/llama-kv-cells.h
 +++ b/src/llama-kv-cells.h
 @@ -127,6 +127,16 @@ public:
@@ -7141,7 +7141,7 @@ index 488c6cb..39308e9 100644
          return used.size();
      }
 diff --git a/src/llama-memory.h b/src/llama-memory.h
-index 37d01ed..e9e5773 100644
+index 37d01ed11..e9e577300 100644
 --- a/src/llama-memory.h
 +++ b/src/llama-memory.h
 @@ -142,6 +142,10 @@ struct llama_memory_i {
@@ -7156,7 +7156,7 @@ index 37d01ed..e9e5773 100644
      virtual void seq_div (llama_seq_id seq_id,                              llama_pos p0, llama_pos p1, int d) = 0;
  
 diff --git a/src/llama-model-loader.cpp b/src/llama-model-loader.cpp
-index a59c0ce..331b5f2 100644
+index a59c0ce7d..331b5f21f 100644
 --- a/src/llama-model-loader.cpp
 +++ b/src/llama-model-loader.cpp
 @@ -1,5 +1,7 @@
@@ -7259,7 +7259,7 @@ index a59c0ce..331b5f2 100644
              if (buf_mmap && cur->data == nullptr) {
                  ggml_backend_tensor_alloc(buf_mmap, cur, data);
 diff --git a/src/llama-model-loader.h b/src/llama-model-loader.h
-index 4fce1ea..065520d 100644
+index 4fce1ea67..065520dc1 100644
 --- a/src/llama-model-loader.h
 +++ b/src/llama-model-loader.h
 @@ -132,6 +132,8 @@ struct llama_model_loader {
@@ -7273,7 +7273,7 @@ index 4fce1ea..065520d 100644
      const llama_model_tensor_buft_override * tensor_buft_overrides;
 diff --git a/src/llama-q4u.h b/src/llama-q4u.h
 new file mode 100644
-index 0000000..0593e42
+index 000000000..0593e425d
 --- /dev/null
 +++ b/src/llama-q4u.h
 @@ -0,0 +1,71 @@
@@ -7349,7 +7349,7 @@ index 0000000..0593e42
 +    });
 +}
 diff --git a/src/llama-sampler.cpp b/src/llama-sampler.cpp
-index d8cd441..3ab07a7 100644
+index d8cd441a5..3ab07a721 100644
 --- a/src/llama-sampler.cpp
 +++ b/src/llama-sampler.cpp
 @@ -1,3 +1,4 @@
@@ -7366,7 +7366,7 @@ index d8cd441..3ab07a7 100644
      }
  }
 diff --git a/src/models/dflash.cpp b/src/models/dflash.cpp
-index 759ea5b..e5984a3 100644
+index 759ea5b16..e5984a333 100644
 --- a/src/models/dflash.cpp
 +++ b/src/models/dflash.cpp
 @@ -511,10 +511,10 @@ ggml_tensor * llama_model_dflash::graph_base::build_inp_tokens() {
@@ -7427,7 +7427,7 @@ index 759ea5b..e5984a3 100644
          }
 diff --git a/src/models/dflash2-shortlist.inc b/src/models/dflash2-shortlist.inc
 new file mode 100644
-index 0000000..13da7ea
+index 000000000..13da7eaaa
 --- /dev/null
 +++ b/src/models/dflash2-shortlist.inc
 @@ -0,0 +1,900 @@
@@ -8332,7 +8332,7 @@ index 0000000..13da7ea
 +{-0.0096f,{-11,-21,54,-22,0,-19}}, {0.0529f,{-4,-18,-50,-35,-22,14}}, {-0.6263f,{40,2,15,6,32,4}}, {0.2611f,{1,54,35,20,3,0}},
 +};
 diff --git a/src/models/dflash2.cpp b/src/models/dflash2.cpp
-index c37e962..aa2daf6 100644
+index c37e962b9..aa2daf699 100644
 --- a/src/models/dflash2.cpp
 +++ b/src/models/dflash2.cpp
 @@ -1,6 +1,9 @@
@@ -8468,7 +8468,7 @@ index c37e962..aa2daf6 100644
 +    build_dflash2_selector(*this, model, inp_tokens, partial);
  }
 diff --git a/src/models/models.h b/src/models/models.h
-index b1468af..83f2c85 100644
+index b1468afb2..83f2c853b 100644
 --- a/src/models/models.h
 +++ b/src/models/models.h
 @@ -1721,7 +1721,7 @@ struct llama_model_dflash : public llama_model_base {
@@ -8490,7 +8490,7 @@ index b1468af..83f2c85 100644
      // DSpark block input from mask_embd, run by the base layers and the Mistral Large 4 graph
      static ggml_tensor * build_dspark_inp_block(const llm_graph_context & g, const llama_model & model, ggml_tensor * inp_tokens);
 diff --git a/src/models/muse-glimmer.cpp b/src/models/muse-glimmer.cpp
-index 88311ad..74523df 100644
+index 88311adb0..74523dff9 100644
 --- a/src/models/muse-glimmer.cpp
 +++ b/src/models/muse-glimmer.cpp
 @@ -93,6 +93,18 @@ llama_model_muse_glimmer::graph::graph(const llm_graph_params & params)
@@ -8526,7 +8526,7 @@ index 88311ad..74523df 100644
              gate = ggml_sigmoid(ctx0, gate);
              cb(gate, "attn_gate_sig", il);
 diff --git a/tests/CMakeLists.txt b/tests/CMakeLists.txt
-index 3c61e1c..b00a60d 100644
+index 3c61e1c06..b00a60d48 100644
 --- a/tests/CMakeLists.txt
 +++ b/tests/CMakeLists.txt
 @@ -230,6 +230,10 @@ if (NOT WIN32 OR NOT BUILD_SHARED_LIBS)
@@ -8540,9 +8540,46 @@ index 3c61e1c..b00a60d 100644
  if (GGML_CPU AND (NOT WIN32 OR NOT BUILD_SHARED_LIBS))
      llama_build(test-fp8.cpp)
      set(FP8_MODEL_DIR "${CMAKE_CURRENT_BINARY_DIR}/test-models-fp8")
+diff --git a/tests/test-mtmd-impl.cpp b/tests/test-mtmd-impl.cpp
+index 10b675cc0..23fff5b27 100644
+--- a/tests/test-mtmd-impl.cpp
++++ b/tests/test-mtmd-impl.cpp
+@@ -630,6 +630,32 @@ static std::string video_sequence_to_str(testing & t, mtmd_helper_video_seq & vi
+     return out;
+ }
+ 
++MAKE_TEST(test_video_frame_indices_muse_glimmer) {
++    // { source frames, fps, sample count, sample position, expected index from torch.linspace(...).long() }
++    const std::vector<std::tuple<int32_t, float, int32_t, int32_t, int32_t>> cases = {
++        {     1, 30.0f,   1,   0,     0 },
++        {   360, 60.0f,  12,   2,    65 },
++        {   456, 24.0f,  38,  18,   221 },
++        {  2000, 25.0f, 160,  80,  1005 },
++        {   706, 24.0f,  58,  19,   234 },
++        {   344, 30.0f,  22,  15,   245 },
++        { 25339, 30.0f, 600, 396, 16750 },
++    };
++
++    for (const auto & [n_frames, fps, n, pos, expected] : cases) {
++        const mtmd_helper_video_stream_info src = { 64, 64, fps, n_frames, -1.0f, 0, 0 };
++        const mtmd_video_config cfg = mtmd_video_config_init(MTMD_VIDEO_TEMPLATE_MUSE_GLIMMER, nullptr, src.width, src.height, n_frames, fps);
++        test_video_source video(n_frames);
++        video.configure(cfg, src, 0.0f);
++        const std::string name = std::to_string(n_frames) + " frames";
++        if (t.assert_equal(name + " sample count", (size_t) n, video.frame_indices.size())) {
++            t.assert_equal(name + " first", 0, video.frame_indices.front());
++            t.assert_equal(name + " last", n_frames - 1, video.frame_indices.back());
++            t.assert_equal(name + " sample " + std::to_string(pos), expected, video.frame_indices[pos]);
++        }
++    }
++}
++
+ MAKE_TEST(test_video_sequence_qwen3vl) {
+     mtmd_hparams hparams;
+     hparams.patch_size = 16;
 diff --git a/tests/test-smallops.cpp b/tests/test-smallops.cpp
 new file mode 100644
-index 0000000..77a7218
+index 000000000..77a7218a1
 --- /dev/null
 +++ b/tests/test-smallops.cpp
 @@ -0,0 +1,305 @@
@@ -8853,7 +8890,7 @@ index 0000000..77a7218
 +}
 diff --git a/tests/test-tree-real.cpp b/tests/test-tree-real.cpp
 new file mode 100644
-index 0000000..0ffca61
+index 000000000..0ffca61d9
 --- /dev/null
 +++ b/tests/test-tree-real.cpp
 @@ -0,0 +1,220 @@
@@ -9079,7 +9116,7 @@ index 0000000..0ffca61
 +}
 diff --git a/tests/test-tree-sampling.cpp b/tests/test-tree-sampling.cpp
 new file mode 100644
-index 0000000..8fe5f43
+index 000000000..8fe5f43ee
 --- /dev/null
 +++ b/tests/test-tree-sampling.cpp
 @@ -0,0 +1,193 @@
@@ -9278,7 +9315,7 @@ index 0000000..8fe5f43
 +}
 diff --git a/tests/test-tree.cpp b/tests/test-tree.cpp
 new file mode 100644
-index 0000000..0f8a72f
+index 000000000..0f8a72fb3
 --- /dev/null
 +++ b/tests/test-tree.cpp
 @@ -0,0 +1,126 @@
@@ -9408,8 +9445,99 @@ index 0000000..0f8a72f
 +    e_lin .print("linear draft + seq_rm (today)");
 +    e_neg .print("CONTROL same tree without tree_parent");
 +}
+diff --git a/tools/mtmd/models/models.h b/tools/mtmd/models/models.h
+index 23f6aadb8..3f41c8a03 100644
+--- a/tools/mtmd/models/models.h
++++ b/tools/mtmd/models/models.h
+@@ -1179,6 +1179,7 @@ private:
+ struct mtmd_graph_muse_glimmer : mtmd_graph {
+     mtmd_graph_muse_glimmer(mtmd_subcontext * ctx, const mtmd_image_f32 & img) : mtmd_graph(ctx, img) {}
+     ggml_cgraph * build() override;
++    ggml_tensor * build_mm(ggml_tensor * w, ggml_tensor * x) const override;
+ };
+ 
+ struct mtmd_graph_inkling2v : mtmd_graph {
+diff --git a/tools/mtmd/models/muse-glimmer.cpp b/tools/mtmd/models/muse-glimmer.cpp
+index 04853d829..9aaef680b 100644
+--- a/tools/mtmd/models/muse-glimmer.cpp
++++ b/tools/mtmd/models/muse-glimmer.cpp
+@@ -1,5 +1,11 @@
+ #include "models.h"
+ 
++ggml_tensor * mtmd_graph_muse_glimmer::build_mm(ggml_tensor * w, ggml_tensor * x) const {
++    ggml_tensor * cur = ggml_mul_mat(ctx0, w, x);
++    ggml_prec_set_acc(cur, GGML_PREC_BF16);
++    return cur;
++}
++
+ // MuseGlimmer vision encoder: 50-layer ViT with 2D RoPE, sparse block-diagonal
+ // window attention (every 4th + last layer global), pixel-shuffle downsample, then
+ // adapter MLP + LLM's vision_projection.
+diff --git a/tools/mtmd/mtmd-helper.cpp b/tools/mtmd/mtmd-helper.cpp
+index 5d66735a8..11356c453 100644
+--- a/tools/mtmd/mtmd-helper.cpp
++++ b/tools/mtmd/mtmd-helper.cpp
+@@ -682,14 +682,22 @@ void mtmd_helper_video_seq::configure(const mtmd_video_config & cfg, const mtmd_
+         target_frames = n;
+         fps_target    = (float) n / duration;
+ 
+-        // same frames as the reference processors:
+-        // MuseGlimmer uses float64 linspace truncation; Qwen3VL/LFM3 round to nearest integer
+-        const double step = n > 1 && src.n_frames > 1 ? (double) (src.n_frames - 1) / (n - 1) : 0.0;
++        const int32_t last = n > 1 && src.n_frames > 1 ? src.n_frames - 1 : 0;
+         frame_indices.resize(n);
+-        for (int32_t i = 0; i < n; i++) {
+-            frame_indices[i] = tmpl == MTMD_VIDEO_TEMPLATE_MUSE_GLIMMER
+-                             ? (int32_t) (i * step)
+-                             : (int32_t) std::nearbyint(i * step);
++        if (tmpl == MTMD_VIDEO_TEMPLATE_MUSE_GLIMMER) {
++            // torch.linspace(...).long() computes each half from the nearest endpoint in float32.
++            const float step = n > 1 ? (float) last / (n - 1) : 0.0f;
++            for (int32_t i = 0; i < n - 1; i++) {
++                frame_indices[i] = i < n / 2 ? (int32_t) (i * step)
++                                             : (int32_t) std::fma(-step, (float) (n - 1 - i), (float) last);
++            }
++            frame_indices.back() = last;
++        } else {
++            // Qwen3VL and LFM3 round to the nearest integer.
++            const double step = n > 1 ? (double) last / (n - 1) : 0.0;
++            for (int32_t i = 0; i < n; i++) {
++                frame_indices[i] = (int32_t) std::nearbyint(i * step);
++            }
+         }
+         src_fps      = src.fps;
+         n_src_frames = src.n_frames;
+diff --git a/tools/mtmd/mtmd.cpp b/tools/mtmd/mtmd.cpp
+index bfce82a8b..86192803b 100644
+--- a/tools/mtmd/mtmd.cpp
++++ b/tools/mtmd/mtmd.cpp
+@@ -5022,9 +5022,9 @@ mtmd_video_config mtmd_video_config_init(mtmd_video_template tmpl, const mtmd_im
+         const int32_t max_frames = (preproc && preproc->get_video_max_frames() > 0)
+                                  ? preproc->get_video_max_frames() : 600;
+         int32_t n = (int32_t)((double) src_n_frames * (double) cfg.fps / (double) src_fps);
+-        n = std::min(std::max(2, n), std::min(max_frames, src_n_frames));
++        n = std::min(n, std::min(max_frames, src_n_frames));
+         n = std::max(2, (n / 2) * 2);
+-        cfg.n_frames = n;
++        cfg.n_frames = std::min(n, src_n_frames);
+         // Leave frame_width/height = 0 so ffmpeg emits raw RGB24 and preprocess_video_frame applies exact Lanczos
+         return cfg;
+     }
+diff --git a/tools/mtmd/mtmd.h b/tools/mtmd/mtmd.h
+index 974f22319..f6c72fec1 100644
+--- a/tools/mtmd/mtmd.h
++++ b/tools/mtmd/mtmd.h
+@@ -64,7 +64,7 @@ enum mtmd_video_template {
+     MTMD_VIDEO_TEMPLATE_LFM3,         // "<X.X seconds>" before every group of 2 frames
+     MTMD_VIDEO_TEMPLATE_LFM3_OMNI,    // same as LFM3, then the soundtrack of each group, as an audio bitmap after its frames
+     MTMD_VIDEO_TEMPLATE_QWEN3VL,      // "<X.X seconds>" before every group of 2 frames, no markers around the whole video
+-    MTMD_VIDEO_TEMPLATE_MUSE_GLIMMER, // "<|vid_start|>Time: X.Xs<pair><|vid_frame_separator|>...<|vid_end|>" (first-frame ts, float64 linspace trunc)
++    MTMD_VIDEO_TEMPLATE_MUSE_GLIMMER, // "<|vid_start|>Time: X.Xs<pair><|vid_frame_separator|>...<|vid_end|>" (first-frame ts, float32 linspace trunc)
+ };
+ 
+ // opaque types
 diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
-index 7907794..888ab07 100644
+index 7907794b1..888ab0775 100644
 --- a/tools/server/server-context.cpp
 +++ b/tools/server/server-context.cpp
 @@ -1,3 +1,4 @@
