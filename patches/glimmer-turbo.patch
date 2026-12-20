@@ -11,6 +11,30 @@ index 592758d21..4e36999f0 100644
      speculative.cpp
      speculative.h
      subproc.cpp
+diff --git a/common/chat.cpp b/common/chat.cpp
+index 6420652ef..c9b244132 100644
+--- a/common/chat.cpp
++++ b/common/chat.cpp
+@@ -1492,16 +1492,10 @@ static common_chat_params_init_fn common_chat_template_detect_params_init(const
+         return common_chat_params_init_gpt_oss;
+     }
+ 
+-    // Muse Spark shares the Muse recipient protocol and adds a commentary recipient.
+-    if (src.find("to=commentary") != std::string::npos && src.find("<|eom|>") != std::string::npos) {
+-        LOG_DBG("Using specialized template: Muse Spark\n");
+-        return common_chat_params_init_muse_spark;
+-    }
+-
+-    // Muse Glimmer format using " to=<recipient>" recipients and <|eom|>/<|eot|> message terminators.
++    // Muse Glimmer and Muse Spark format using " to=<recipient>" recipients and <|eom|>/<|eot|> message terminators.
+     if (src.find("<atem:function_calls>") != std::string::npos && src.find("<|eom|>") != std::string::npos) {
+-        LOG_DBG("Using specialized template: Muse Glimmer\n");
+-        return common_chat_params_init_muse_glimmer;
++        LOG_DBG("Using specialized template: Muse\n");
++        return common_chat_params_init_muse;
+     }
+ 
+     // Olala: <|channel_start|>{analysis,final,tools}<|content|>...<|channel_end|>, XML tool calls with JSON arguments
 diff --git a/common/common.cpp b/common/common.cpp
 index 7fd7cb119..7e4782908 100644
 --- a/common/common.cpp
@@ -62,6 +86,262 @@ index 57c1e6f95..e221eaaa1 100644
          int32_t      embd_row = -1; // see add_embd_row(), -1 if none
          int32_t      state_row = -1; // see set_embd_state_row(), -1 if none
      };
+diff --git a/common/parsers/muse-spark.cpp b/common/parsers/muse-spark.cpp
+deleted file mode 100644
+index 74a393f4e..000000000
+--- a/common/parsers/muse-spark.cpp
++++ /dev/null
+@@ -1,155 +0,0 @@
+-#include "parsers.h"
+-
+-// An assistant turn is rendered as one or more messages, each
+-// "<|start|>assistant to=<recipient><|message|>{content}{END}" where END is
+-// <|eom|> (more messages follow) or <|eot|> (end of turn):
+-//   - chain-of-thought:  to=self, terminated by <|eom|>
+-//   - user facing aside: to=commentary, terminated by <|eom|>
+-//   - final answer:      to=user, terminated by <|eot|>
+-// A commentary message carries content the user sees while the assistant keeps
+-// working, typically before or between tool calls.
+-// The generation prompt is just "<|start|>assistant"; the model emits its own
+-// " to=...<|message|>".
+-common_chat_params common_chat_params_init_muse_spark(const common_chat_template &          tmpl,
+-                                                               const autoparser::generation_params & inputs) {
+-    common_chat_params data;
+-
+-    data.prompt            = common_chat_template_direct_apply_impl(tmpl, inputs);
+-    data.generation_prompt = "<|start|>assistant";
+-    data.format            = COMMON_CHAT_FORMAT_PEG_NATIVE;
+-    data.supports_thinking = true;
+-
+-    data.preserved_tokens = {
+-        "<|start|>", "<|message|>", "<|eom|>", "<|eot|>",
+-        // ATEM tool-call markup emitted on " to=<tool>" turns.
+-        "<atem:function_calls>", "<atem:invoke", "<atem:parameter", "</atem:parameter>",
+-        "</atem:invoke>", "</atem:function_calls>",
+-    };
+-
+-    data.message_delimiters = {
+-        { COMMON_CHAT_ROLE_ASSISTANT, "<|start|>assistant" },
+-        { COMMON_CHAT_ROLE_USER,      "<|start|>user"      },
+-        { COMMON_CHAT_ROLE_SYSTEM,    "<|start|>system"    },
+-        { COMMON_CHAT_ROLE_TOOL,      "<|start|>tool"      },
+-    };
+-
+-    if (inputs.has_continuation()) {
+-        const auto & msg = inputs.continue_msg;
+-
+-        data.generation_prompt = "<|start|>assistant to=self<|message|>" + msg.reasoning_content;
+-        if (inputs.continue_final_message == COMMON_CHAT_CONTINUATION_CONTENT) {
+-            data.generation_prompt += "<|eom|><|start|>assistant to=user<|message|>" + msg.render_content();
+-        }
+-
+-        data.prompt.append(data.generation_prompt);
+-    }
+-
+-    auto extract_reasoning = inputs.reasoning_format != COMMON_REASONING_FORMAT_NONE;
+-
+-    auto has_tools           = inputs.tools.is_array() && !inputs.tools.empty();
+-    auto has_response_format = !inputs.json_schema.is_null() && inputs.json_schema.is_object();
+-    // Constrained grammar whenever tools are offered or a response format is requested.
+-    auto include_grammar     = has_response_format || (has_tools && inputs.tool_choice != COMMON_CHAT_TOOL_CHOICE_NONE);
+-
+-    data.parser = build_chat_peg_parser([&](common_chat_peg_builder & p) {
+-        auto start = p.rule("start", p.literal("<|start|>assistant"));
+-
+-        if (!extract_reasoning && !include_grammar) {
+-            return start + p.content(p.rest());
+-        }
+-
+-        if (extract_reasoning) {
+-            p.rule("analysis", p.literal(" to=self<|message|>") + p.reasoning(p.until("<|eom|>")) + p.literal("<|eom|>"));
+-        } else {
+-            p.rule("analysis", p.literal(" to=self<|message|>") + p.content(p.until("<|eom|>")) + p.literal("<|eom|>"));
+-        }
+-        auto analysis = p.ref("analysis");
+-
+-        // Commentary is user facing content emitted mid turn, so it reads as
+-        // content and always ends on <|eom|>.
+-        auto preamble = p.rule("preamble", p.literal(" to=commentary<|message|>") +
+-                                               p.content(p.until("<|eom|>")) + p.literal("<|eom|>"));
+-
+-        auto aside = p.rule("aside", analysis | preamble);
+-
+-        auto recipient  = p.optional(p.literal(" to=user"));
+-        auto final_msg  = p.rule("final", recipient + p.literal("<|message|>") +
+-                                              p.content(p.until_one_of({ "<|eot|>", "<|eom|>" })));
+-
+-        if (has_response_format) {
+-            auto response_json   = p.content(p.schema(p.json(), "response-format-schema", inputs.json_schema));
+-            auto response_format = p.rule("response-format",
+-                recipient + p.literal("<|message|>") +
+-                ((p.literal("```json") + p.space() + response_json + p.space() + p.literal("```")) | response_json));
+-
+-            return p.zero_or_more(start + analysis) + start + response_format;
+-        }
+-
+-        if (has_tools && inputs.tool_choice != COMMON_CHAT_TOOL_CHOICE_NONE) {
+-            auto string_value = p.through(p.tool_arg_string_value(p.until("</atem:parameter>")),
+-                                          p.tool_arg_close(p.literal("</atem:parameter>")));
+-
+-            auto tool_choice = p.choice();
+-            foreach_function(inputs.tools, [&](size_t tool_index, const json & tool) {
+-                const auto &      function = tool.at("function");
+-                const std::string name     = function.at("name");
+-
+-                std::vector<common_peg_parser> arg_rules;
+-                foreach_parameter(function, [&](size_t param_index, const common_chat_schema_property & prop, const common_chat_schema_document_ptr & doc) {
+-                    auto value_parser = p.eps();
+-                    if (prop.schema->may_be_string()) {
+-                        value_parser = string_value;
+-                    } else {
+-                        value_parser = p.tool_arg_json_value(
+-                                p.schema(p.json(), "tool-" + std::to_string(tool_index) + "-arg-" + std::to_string(param_index) + "-schema", doc, *prop.schema))
+-                            + p.tool_arg_close(p.literal("</atem:parameter>"));
+-                    }
+-
+-                    arg_rules.push_back(p.tool_arg(
+-                        p.tool_arg_open(p.literal("<atem:parameter name=\"") + p.tool_arg_name(p.literal(prop.name)) + p.literal("\">")) +
+-                        value_parser));
+-                });
+-
+-                auto args = p.eps();
+-                if (!arg_rules.empty()) {
+-                    args = p.zero_or_more(p.choice(arg_rules) + p.space());
+-                }
+-
+-                auto tool_parser = p.tool(
+-                    p.tool_open(p.literal(" to=") + p.until("<|message|>") +
+-                                p.literal("<|message|><atem:function_calls>") + p.space() +
+-                                p.literal("<atem:invoke name=\"") + p.tool_name(p.literal(name)) + p.literal("\">") + p.space())
+-                    << p.tool_args(args)
+-                    << p.tool_close(p.literal("</atem:invoke>") + p.space() + p.literal("</atem:function_calls>")));
+-
+-                tool_choice |= p.rule("tool-" + std::to_string(tool_index), tool_parser);
+-            });
+-
+-            auto tool_calls = inputs.parallel_tool_calls
+-                ? p.trigger_rule("tool-call", tool_choice + p.zero_or_more(p.literal("<|eom|>") + start + tool_choice))
+-                : p.trigger_rule("tool-call", tool_choice);
+-
+-
+-            if (inputs.tool_choice == COMMON_CHAT_TOOL_CHOICE_REQUIRED) {
+-                return p.zero_or_more(start + aside) + start + tool_calls;
+-            }
+-            auto trailing_calls = p.optional(p.literal("<|eom|>") + start + tool_calls);
+-            return p.zero_or_more(start + aside) + start + (tool_calls | (final_msg + trailing_calls));
+-        }
+-
+-        return p.zero_or_more(start + aside) + start + final_msg;
+-    });
+-
+-    if (include_grammar) {
+-        data.grammar_lazy = !(has_response_format || (has_tools && inputs.tool_choice == COMMON_CHAT_TOOL_CHOICE_REQUIRED));
+-        data.grammar      = build_grammar([&](const common_grammar_builder & builder) {
+-            data.parser.build_grammar(builder, data.grammar_lazy);
+-        });
+-        data.grammar_triggers = {
+-            { COMMON_GRAMMAR_TRIGGER_TYPE_PATTERN,
+-              "<\\|start\\|>assistant( to=(?!self<\\|message\\|>)(?!commentary<\\|message\\|>)(?!user<\\|message\\|>)[^<]*?<\\|message\\|>)" },
+-        };
+-    }
+-
+-    return data;
+-}
+diff --git a/common/parsers/muse-glimmer.cpp b/common/parsers/muse.cpp
+similarity index 85%
+rename from common/parsers/muse-glimmer.cpp
+rename to common/parsers/muse.cpp
+index a1ee40f49..37f496a6c 100644
+--- a/common/parsers/muse-glimmer.cpp
++++ b/common/parsers/muse.cpp
+@@ -1,14 +1,13 @@
+ #include "parsers.h"
+ 
+-// An assistant turn is rendered as one or more messages, each
+-// "<|start|>assistant to=<recipient><|message|>{content}{END}" where END is
+-// <|eom|> (more messages follow) or <|eot|> (end of turn):
+-//   - chain-of-thought: to=self, terminated by <|eom|>
+-//   - final answer:     to=user, terminated by <|eot|>
+-// The generation prompt is just "<|start|>assistant"; the model emits its own
+-// " to=...<|message|>".
+-common_chat_params common_chat_params_init_muse_glimmer(const common_chat_template &          tmpl,
+-                                                               const autoparser::generation_params & inputs) {
++// Muse Glimmer and Muse Spark parser.
++// The assistant turn is a list of messages:
++//   <|start|>assistant to=self<|message|>REASONING<|eom|>
++//   <|start|>assistant to=commentary<|message|>CONTENT<|eom|>
++//   <|start|>assistant to=NAME<|message|><atem:function_calls>...</atem:function_calls><|eom|>
++//   <|start|>assistant to=user<|message|>CONTENT<|eom|>
++common_chat_params common_chat_params_init_muse(const common_chat_template &          tmpl,
++                                                const autoparser::generation_params & inputs) {
+     common_chat_params data;
+ 
+     data.prompt            = common_chat_template_direct_apply_impl(tmpl, inputs);
+@@ -65,6 +64,10 @@ common_chat_params common_chat_params_init_muse_glimmer(const common_chat_templa
+         }
+         auto analysis = p.ref("analysis");
+ 
++        auto preamble = p.rule("preamble", p.literal(" to=commentary") + message + p.content(p.until(eom)) + eom);
++
++        auto aside = p.rule("aside", analysis | preamble);
++
+         auto recipient  = p.optional(p.literal(" to=user"));
+         auto final_msg  = p.rule("final", recipient + message + p.content(p.until(eom)));
+ 
+@@ -120,18 +123,20 @@ common_chat_params common_chat_params_init_muse_glimmer(const common_chat_templa
+             auto tool_calls = p.rule("tool-calls", tool_choice + more);
+ 
+             if (inputs.tool_choice == COMMON_CHAT_TOOL_CHOICE_REQUIRED) {
+-                return p.zero_or_more(start + analysis) + tool_calls;
++                // Limit to a single analysis channel before a tool call.
++                return p.optional(start + analysis) + tool_calls;
+             }
++
+             auto trailing_calls = p.optional(eom + tool_calls);
+-            return p.zero_or_more(start + analysis) + (tool_calls | (start + final_msg + trailing_calls));
++            return p.zero_or_more(start + aside) + (tool_calls | (start + final_msg + trailing_calls));
+         }
+ 
+-        return p.zero_or_more(start + analysis) + start + final_msg;
++        return p.zero_or_more(start + aside) + start + final_msg;
+     });
+ 
+     if (include_grammar) {
+         // Every message starts with a recipient header, so the grammar is not lazy.
+-        // The model cannot generate a recipient that is not self, user, or a tool.
++        // The model cannot generate a recipient that is not self, commentary, user, or a tool.
+         data.grammar_lazy = false;
+         data.grammar      = build_grammar([&](const common_grammar_builder & builder) {
+             data.parser.build_grammar(builder);
+diff --git a/common/parsers/parsers.h b/common/parsers/parsers.h
+index 4c620b418..b71e2379a 100644
+--- a/common/parsers/parsers.h
++++ b/common/parsers/parsers.h
+@@ -80,9 +80,7 @@ common_chat_params common_chat_params_init_minimax_m3(const common_chat_template
+ 
+ common_chat_params common_chat_params_init_ministral_3(const common_chat_template & tmpl, const autoparser::generation_params & inputs);
+ 
+-common_chat_params common_chat_params_init_muse_glimmer(const common_chat_template & tmpl, const autoparser::generation_params & inputs);
+-
+-common_chat_params common_chat_params_init_muse_spark(const common_chat_template & tmpl, const autoparser::generation_params & inputs);
++common_chat_params common_chat_params_init_muse(const common_chat_template & tmpl, const autoparser::generation_params & inputs);
+ 
+ common_chat_params common_chat_params_init_olala(const common_chat_template & tmpl, const autoparser::generation_params & inputs);
+ 
+diff --git a/common/parsers/sources.cmake b/common/parsers/sources.cmake
+index 9a7b66eae..85631b0f4 100644
+--- a/common/parsers/sources.cmake
++++ b/common/parsers/sources.cmake
+@@ -21,8 +21,7 @@ set(LLAMA_CHAT_PARSERS_SOURCES
+     ${CMAKE_CURRENT_LIST_DIR}/minicpm5.cpp
+     ${CMAKE_CURRENT_LIST_DIR}/minimax-m3.cpp
+     ${CMAKE_CURRENT_LIST_DIR}/ministral3.cpp
+-    ${CMAKE_CURRENT_LIST_DIR}/muse-glimmer.cpp
+-    ${CMAKE_CURRENT_LIST_DIR}/muse-spark.cpp
++    ${CMAKE_CURRENT_LIST_DIR}/muse.cpp
+     ${CMAKE_CURRENT_LIST_DIR}/olala.cpp
+     ${CMAKE_CURRENT_LIST_DIR}/qwen3-coder.cpp
+     ${CMAKE_CURRENT_LIST_DIR}/translate-gemma.cpp
 diff --git a/common/sampling.cpp b/common/sampling.cpp
 index 078bfd984..7ce4da2e6 100644
 --- a/common/sampling.cpp
@@ -6060,6 +6340,323 @@ index 741da34e4..78acf040c 100644
  // ggml_dsv4_hc_comb
  
  struct ggml_tensor * ggml_dsv4_hc_comb(
+diff --git a/models/templates/muse-glimmer-1.5.jinja b/models/templates/muse-glimmer-1.5.jinja
+new file mode 100644
+index 000000000..57cf3bfd8
+--- /dev/null
++++ b/models/templates/muse-glimmer-1.5.jinja
+@@ -0,0 +1,290 @@
++{%- set tools = tools | default(none) -%}
++{%- set add_generation_prompt = add_generation_prompt | default(false) -%}
++{%- set reasoning_effort = reasoning_effort | default('xhigh', true) -%}
++{%- set cutoff_date = cutoff_date | default('2026-02-28') -%}
++{%- set current_date = current_date | default(strftime_now('%Y-%m-%d') if strftime_now is defined else none) -%}
++{%- set reasoning_effort_map = {'low': 8, 'medium': 32, 'high': 256, 'xhigh': 512} -%}
++{%- if not (reasoning_effort is string and reasoning_effort in reasoning_effort_map) -%}
++    {{- raise_exception('Unsupported reasoning_effort: ' ~ reasoning_effort ~ '. Expected one of: low, medium, high, xhigh.') -}}
++{%- endif -%}
++{%- set deferred_render_mode = deferred_render_mode | default('tool_name_and_description') -%}
++
++{#- Neutralise control sequences in caller-supplied text so it cannot be
++    tokenized as structure. "<|" is broken because every special token has the
++    form "<|...|>"; the bare media placeholders are broken because the
++    multimodal processor rewrites them positionally and a literal one in text
++    would desynchronise placeholders from the attached media. -#}
++{%- macro esc(value) -%}
++    {{- value | string
++        | replace('<|', '< |')
++        | replace('<image>', '< image>')
++        | replace('<video>', '< video>') -}}
++{%- endmacro -%}
++
++{%- macro esc_header(value) -%}
++    {{- esc(value) | replace('\r', ' ') | replace('\n', ' ') -}}
++{%- endmacro -%}
++
++{%- macro esc_attr(value) -%}
++    {{- esc_header(value)
++        | replace('&', '&amp;')
++        | replace('"', '&quot;')
++        | replace("'", '&#39;')
++        | replace('<', '&lt;')
++        | replace('>', '&gt;') -}}
++{%- endmacro -%}
++
++{%- macro render_content(content) -%}
++    {%- if content is string -%}
++        {{- esc(content) -}}
++    {%- elif content is not none -%}
++        {%- for part in content -%}
++            {%- set part_type = part.get('type', '') -%}
++            {%- if part_type in ['image', 'input_image', 'image_url'] -%}
++                {{- '<|patch|>' -}}
++            {%- elif part_type in ['video', 'input_video', 'video_url'] -%}
++                {{- '<|video|>' -}}
++            {%- elif part_type in ['text', 'input_text', 'output_text'] -%}
++                {{- esc(part.get('text', '')) -}}
++            {%- endif -%}
++        {%- endfor -%}
++    {%- endif -%}
++{%- endmacro -%}
++
++{%- macro render_atem(tc) -%}
++    {%- set args = tc.function.arguments -%}
++    {%- if args is not mapping -%}
++        {{- raise_exception('This chat template requires tool_call.function.arguments to be a dict (mapping). The jinja sandbox has no JSON parser, so deserialize the arguments string before calling apply_chat_template.') -}}
++    {%- endif -%}
++    {{- '<atem:function_calls>\n<atem:invoke name="' -}}{{- esc_attr(tc.function.name) -}}{{- '">\n' -}}
++    {%- for k, v in args.items() -%}
++        {{- '<atem:parameter name="' -}}{{- esc_attr(k) -}}{{- '">' -}}
++        {%- if v is boolean -%}
++            {%- if v -%}
++                true
++            {%- else -%}
++                false
++            {%- endif -%}
++        {%- elif v is none -%}
++            null
++        {%- elif v is mapping or (v is iterable and v is not string) -%}
++            {{- esc(v | tojson) -}}
++        {%- else -%}
++            {{- esc(v) -}}
++        {%- endif -%}
++        {{- '</atem:parameter>\n' -}}
++    {%- endfor -%}
++    {{- '</atem:invoke>\n</atem:function_calls>' -}}
++{%- endmacro -%}
++
++{#- One function line, as the training renderer prints it. Deferred: name plus description and annotation
++    (tool_name_and_description) or annotation only (tool_name_only). Full: "additionalProperties": false is added
++    when the schema lacks it, and empty parameters become an empty object schema. -#}
++{%- macro fn_line(name, fn, deferred) -%}
++    {%- set desc = fn.description if fn.description is defined and fn.description else '' -%}
++    {%- set p = fn.parameters if fn.parameters is defined and fn.parameters else {} -%}
++    {%- if deferred -%}
++        {%- set desc = ('' if deferred_render_mode == 'tool_name_only' else desc ~ ' ') ~ '[deferred: use tool_search to load full schema]' -%}
++        {{- '\n{"name": ' ~ esc(name | tojson) ~ ', "description": ' ~ esc(desc | tojson) ~ ', "defer_loading": true}' -}}
++    {%- else -%}
++        {%- if p is mapping and p | length == 0 -%}
++            {%- set p = '{"type": "object", "properties": {}, "additionalProperties": false}' -%}
++        {%- elif p is mapping and 'additionalProperties' not in p -%}
++            {%- set p = (p | tojson)[:-1] ~ ', "additionalProperties": false}' -%}
++        {%- else -%}
++            {%- set p = p | tojson -%}
++        {%- endif -%}
++        {{- '\n{"name": ' ~ esc(name | tojson) ~ ', "description": ' ~ esc(desc | tojson) ~ ', "parameters": ' ~ esc(p) ~ '}' -}}
++    {%- endif -%}
++{%- endmacro -%}
++
++{#- tools: OpenAI function tools, plus namespace tools {"type": "namespace", "name", "description", "defer_loading",
++    "tools": [function, ...]}. In a deferred namespace, functions without their own flag inherit the deferral; only
++    when some are true and some explicitly false do the explicitly eager ones keep their full schema. -#}
++{%- macro render_tool_defs(tools) -%}
++    {{- 'In this environment you have access to a set of tools you can use to answer the user\'s question.\n\n' -}}
++    {{- 'You can invoke a function by writing a "<atem:function_calls>" block like the following:\n' -}}
++    {{- '<atem:function_calls>\n<atem:invoke name="$FUNCTION_NAME">\n<atem:parameter name="$PARAMETER_NAME">$PARAMETER_VALUE</atem:parameter>\n...\n</atem:invoke>\n</atem:function_calls>\n\n' -}}
++    {{- 'String and scalar parameters should be specified as is, while lists and objects should use JSON format. Note that spaces for string values are not stripped. The output is not expected to be valid XML and is parsed with regular expressions.\n' -}}
++    {{- 'Here are the functions available in JSONSchema format:\n' -}}
++    {%- set td = namespace(meta='', fns='', loose=false) -%}
++    {%- for tool in tools -%}
++        {%- if tool.type is defined and tool.type == 'namespace' -%}
++            {%- set ns_deferred = tool.defer_loading is defined and tool.defer_loading -%}
++            {%- set ns_desc = tool.description if tool.description is defined and tool.description else '' -%}
++            {%- set members = tool.tools if tool.tools is defined and tool.tools else [] -%}
++            {%- set flags = namespace(t=false, f=false) -%}
++            {%- for m in members -%}
++                {%- set d = (m.function if m.function is defined else m).defer_loading -%}
++                {%- set flags.t = flags.t or d is not sameas false -%}
++                {%- set flags.f = flags.f or d is sameas false -%}
++            {%- endfor -%}
++            {%- if ns_deferred -%}
++                {%- set ns_desc = '[deferred: use tool_search to load descriptions and schemas]' if deferred_render_mode == 'tool_name_only' else (ns_desc ~ ' ' if ns_desc else '') ~ '[deferred: use tool_search to discover functions]' -%}
++            {%- endif -%}
++            {%- set td.meta = td.meta ~ '\n{"name": ' ~ esc(tool.name | tojson) ~ ', "description": ' ~ esc(ns_desc | tojson) ~ (', "has_deferred_functions": true}' if ns_deferred else '}') -%}
++            {%- for m in members -%}
++                {%- set mfn = m.function if m.function is defined else m -%}
++                {%- set eager = flags.t and flags.f and mfn.defer_loading is defined and mfn.defer_loading is sameas false -%}
++                {%- if not ns_deferred or eager or deferred_render_mode == 'tool_name_only' -%}
++                    {%- set td.fns = td.fns ~ fn_line(tool.name ~ '.' ~ mfn.name, mfn, (not eager) if ns_deferred else (mfn.defer_loading is defined and mfn.defer_loading)) -%}
++                {%- endif -%}
++            {%- endfor -%}
++        {%- else -%}
++            {%- set fn = tool.function if tool.function is defined else tool -%}
++            {%- set td.meta = td.meta ~ ('' if td.loose else '\n{"name": "", "description": ""}') -%}
++            {%- set td.loose = true -%}
++            {%- set td.fns = td.fns ~ fn_line(fn.name, fn, fn.defer_loading is defined and fn.defer_loading) -%}
++        {%- endif -%}
++    {%- endfor -%}
++    {{- '// Tool metadata' ~ td.meta ~ '\n// Function schemas' ~ td.fns -}}
++    {{- '\n\n' -}}
++    {{- 'Here are examples of how to call functions in the tool set. To make parallel tool calls, emit each call as its own message (one tool call per message) in consecutive messages, as shown below:\n' -}}
++    {{- '(If the tool namespace is not specified, invoke the function directly as `example_function_name_1` rather than `example_tool_name_1.example_function_name_1`)\n\n' -}}
++    {{- 'to=example_tool_name_1.example_function_name_1\n\n' -}}
++    {{- '<atem:function_calls>\n<atem:invoke name="example_tool_name_1.example_function_name_1">\n' -}}
++    {{- '<atem:parameter name="example_parameter_1">value_1</atem:parameter>\n' -}}
++    {{- '</atem:invoke>\n</atem:function_calls>\n\n' -}}
++    {{- 'to=example_tool_name_2.example_function_name_2\n\n' -}}
++    {{- '<atem:function_calls>\n<atem:invoke name="example_tool_name_2.example_function_name_2">\n' -}}
++    {{- '<atem:parameter name="example_parameter_2">This is the value for the second parameter\nthat can span\n"multiple" lines\n</atem:parameter>\n' -}}
++    {{- '<atem:parameter name="example_parameter_3">value_3</atem:parameter>\n' -}}
++    {{- '</atem:invoke>\n</atem:function_calls>\n\n' -}}
++    {{- 'Tool Use Constraints:\n' -}}
++    {{- 'You can only invoke one tool call in a single message. To invoke multiple tools in parallel, emit them across separate messages in the same assistant turn, one per message.' -}}
++{%- endmacro -%}
++
++{%- macro render_valid_recipients(tools) -%}
++    {%- set rns = namespace(recipients=[]) -%}
++    {{- 'Use the appropriate recipient for each message:\n\n' -}}
++    {%- set rns.recipients = rns.recipients + ['"self"'] -%}
++    {{- '- "self": private reasoning and tool planning.\n' -}}
++    {%- set rns.recipients = rns.recipients + ['"commentary"'] -%}
++    {{- '- "commentary": user-visible intermediate updates while the assistant will continue working, including messages sent to the user before or between tool calls.\n' -}}
++    {%- if tools -%}
++        {%- set rt = namespace(first=none, names=[]) -%}
++        {%- for tool in tools -%}
++            {%- if tool.type is defined and tool.type == 'namespace' -%}
++                {%- set rt.names = rt.names + [tool.name ~ '.*'] -%}
++            {%- elif rt.first is none -%}
++                {%- set rt.first = (tool.function if tool.function is defined else tool).name -%}
++                {%- set rt.names = rt.names + ['[func_name] (e.g., ' ~ rt.first ~ ')'] -%}
++            {%- endif -%}
++        {%- endfor -%}
++        {#- Sorted by code point, as the training renderer does. -#}
++        {%- for name in rt.names | unique(case_sensitive=true) | sort(case_sensitive=true) -%}
++            {%- set rns.recipients = rns.recipients + ['"' ~ esc_header(name) ~ '"'] -%}
++        {%- endfor -%}
++        {{- '- "tool" or "[tool name]": the name of the tool to call.\n' -}}
++    {%- endif -%}
++    {%- set rns.recipients = rns.recipients + ['"user"'] -%}
++    {{- '- "user": messages that end the assistant turn, such as a completed response or clarification question that waits for the user\'s reply; do not use for pre-tool updates or partial responses.\n' -}}
++    {{- '\n# Valid recipients: ' ~ rns.recipients | join(', ') ~ '.' -}}
++{%- endmacro -%}
++
++{{- bos_token -}}
++{%- set ns = namespace(instructions=none, rest=messages) -%}
++{%- if messages and messages[0]['role'] in ['system', 'developer'] -%}
++    {%- set ns.instructions = render_content(messages[0]['content'])
++          | replace('Reasoning effort', 'Reasoning strength')
++          | replace('Reasoning Effort', 'Reasoning Strength')
++          | replace('reasoning effort', 'reasoning strength')
++          | replace('REASONING EFFORT', 'REASONING STRENGTH') -%}
++    {%- set ns.rest = messages[1:] -%}
++{%- endif -%}
++{%- set sys = namespace(parts=['You are an open source large language model trained by Meta Superintelligence Labs', 'Knowledge cutoff: ' ~ cutoff_date ~ '.']) -%}
++{%- if current_date -%}
++    {%- set sys.parts = sys.parts + ['Current date: ' ~ current_date ~ '.'] -%}
++{%- endif -%}
++{%- if ns.instructions -%}
++    {%- set sys.parts = sys.parts + [ns.instructions] -%}
++{%- endif -%}
++{%- if tools -%}
++    {%- set sys.parts = sys.parts + [render_tool_defs(tools) | trim] -%}
++{%- endif -%}
++{%- if response_format is defined and response_format is mapping and response_format.get('type') == 'json_schema' and response_format.get('json_schema') is mapping and response_format.json_schema.get('schema') is mapping -%}
++    {%- set sys.parts = sys.parts + ["In your final response to the user's latest message the output must adhere to the following json schema: " ~ esc(response_format.json_schema.schema | tojson)] -%}
++{%- endif -%}
++{%- if 'reasoning strength:' not in ((ns.instructions if ns.instructions else '') | lower) -%}
++    {%- set sys.parts = sys.parts + ['Reasoning strength: ' ~ reasoning_effort_map[reasoning_effort] ~ '.'] -%}
++{%- endif -%}
++{%- set sys.parts = sys.parts + [render_valid_recipients(tools) | trim] -%}
++{{- '<|start|>system<|message|>' ~ sys.parts | join('\n\n') ~ '<|eot|>' -}}
++{%- for message in ns.rest -%}
++    {%- set role = message['role'] -%}
++    {%- set end_token = '<|eom|>' if (not loop.last and ns.rest[loop.index0 + 1]['role'] == role) else '<|eot|>' -%}
++    {%- if role in ['system', 'developer'] -%}
++        {{- '<|start|>' + role + '<|message|>' -}}
++        {{- render_content(message['content']) -}}
++        {{- '<|eot|>' -}}
++    {%- elif role == 'user' -%}
++        {{- '<|start|>user<|message|>' -}}
++        {%- if message.get('render_timestamp') and message.get('timestamp') -%}
++            {%- set ts = message['timestamp'] -%}
++            {%- if ts is string -%}
++                {{- '[' ~ esc_header(ts) ~ '] ' -}}
++            {%- elif ts.strftime is defined -%}
++                {{- '[' ~ (ts.strftime('%a %Y-%m-%d %H:%M %Z') | trim) ~ '] ' -}}
++            {%- endif -%}
++        {%- endif -%}
++        {{- render_content(message['content']) -}}
++        {{- '<|eot|>' -}}
++    {%- elif role == 'tool' -%}
++        {%- set tname = message.get('name') -%}
++        {%- if not tname -%}
++            {%- set tcid = message.get('tool_call_id') -%}
++            {%- set tns = namespace(name=tcid if tcid else '') -%}
++            {%- for m in messages -%}
++                {%- if m.get('tool_calls') -%}
++                    {%- for tc in m['tool_calls'] -%}
++                        {%- if tcid is not none and tc.id is defined and tc.id == tcid -%}
++                            {%- set tns.name = tc.function.name -%}
++                        {%- endif -%}
++                    {%- endfor -%}
++                {%- endif -%}
++            {%- endfor -%}
++            {%- set tname = tns.name -%}
++        {%- endif -%}
++        {%- if not tname -%}
++            {{- raise_exception('tool message has no name and no matching tool_call_id') -}}
++        {%- endif -%}
++        {{- '<|start|>tool ' -}}{{- esc_header(tname) -}}{{- '<|message|><tool_output name="' -}}{{- esc_attr(tname) -}}{{- '">\n' -}}
++        {{- render_content(message['content']) -}}
++        {{- '\n</tool_output><|eot|>' -}}
++    {%- elif role == 'assistant' -%}
++        {%- generation %}
++        {%- set reasoning = message.get('reasoning_content') or message.get('reasoning') -%}
++        {%- if reasoning -%}
++            {{- '<|start|>assistant to=self<|message|>' -}}{{- esc(reasoning) -}}{{- '<|eom|>' -}}
++        {%- endif -%}
++        {%- set body = render_content(message.get('content')) -%}
++        {%- if message.get('tool_calls') -%}
++            {%- if body -%}
++                {{- '<|start|>assistant to=commentary<|message|>' + body + '<|eom|>' -}}
++            {%- endif -%}
++            {%- for tc in message['tool_calls'] -%}
++                {{- '<|start|>assistant to=' -}}{{- esc_header(tc.function.name) -}}{{- '<|message|>' -}}
++                {{- render_atem(tc) -}}
++                {{- (end_token if loop.last else '<|eom|>') -}}
++            {%- endfor -%}
++        {%- elif body or not reasoning -%}
++            {%- set recipient = message.get('recipient') or 'user' -%}
++            {%- if recipient == 'user' -%}
++                {%- set end_turn = true -%}
++            {%- elif recipient in ['self', 'commentary'] -%}
++                {%- set end_turn = false -%}
++            {%- elif message.get('end_turn') is not none -%}
++                {%- set end_turn = message.get('end_turn') -%}
++            {%- else -%}
++                {%- set end_turn = false -%}
++            {%- endif -%}
++            {{- '<|start|>assistant to=' -}}{{- esc_header(recipient) -}}{{- '<|message|>' -}}
++            {{- body -}}
++            {{- ('<|eot|>' if end_turn else '<|eom|>') -}}
++        {%- endif -%}
++        {%- endgeneration %}
++    {%- endif -%}
++{%- endfor -%}
++{%- if add_generation_prompt -%}
++    {{- '<|start|>assistant' -}}
++{%- endif -%}
+diff --git a/scripts/gen-unicode-data.py b/scripts/gen-unicode-data.py
+index a9d474b56..42b750ccb 100644
+--- a/scripts/gen-unicode-data.py
++++ b/scripts/gen-unicode-data.py
+@@ -100,6 +100,7 @@ CODEPOINT_FLAG_SYMBOL      = 0x0040  # \p{S}
+ CODEPOINT_FLAG_CONTROL     = 0x0080  # \p{C}
+ CODEPOINT_FLAG_LOWERCASE   = 0x0200  # \p{Ll}
+ CODEPOINT_FLAG_UPPERCASE   = 0x0400  # \p{Lu}
++CODEPOINT_FLAG_TITLECASE   = 0x1000  # \p{Lt}
+ 
+ UNICODE_CATEGORY_TO_FLAG = {
+     "Cn": CODEPOINT_FLAG_UNDEFINED,    # Undefined
+@@ -152,6 +153,8 @@ for (cpt, cpt_lower, cpt_upper, categ, bidir) in unicode_data_iter():
+         codepoint_flags[cpt] |= CODEPOINT_FLAG_UPPERCASE
+     elif categ == "Ll":
+         codepoint_flags[cpt] |= CODEPOINT_FLAG_LOWERCASE
++    elif categ == "Lt":
++        codepoint_flags[cpt] |= CODEPOINT_FLAG_TITLECASE
+ 
+     # lowercase conversion
+     if cpt_lower:
 diff --git a/src/llama-batch.cpp b/src/llama-batch.cpp
 index 06e63b478..38f29f19b 100644
 --- a/src/llama-batch.cpp
@@ -7374,6 +7971,118 @@ index d8cd441a5..3ab07a721 100644
          llama_sampler_apply(smpl.ptr, cur_p);
      }
  }
+diff --git a/src/llama-vocab-regex.cpp b/src/llama-vocab-regex.cpp
+index 86835f384..49ec83e8a 100644
+--- a/src/llama-vocab-regex.cpp
++++ b/src/llama-vocab-regex.cpp
+@@ -18,13 +18,13 @@ uint32_t cats_from_cpt(uint32_t cpt) {
+ 
+     uint32_t res = 0;
+     if (flags.is_number)      { res |= CAT_N; }
+-    if (flags.is_letter)      { res |= flags.is_uppercase ? CAT_LU : flags.is_lowercase ? CAT_LL : CAT_LO; }
++    if (flags.is_letter)      { res |= flags.is_uppercase ? CAT_LU : flags.is_lowercase ? CAT_LL : flags.is_titlecase ? CAT_LT : CAT_LO; }
+     if (flags.is_accent_mark) { res |= CAT_M; }
+     if (flags.is_punctuation) { res |= CAT_P; }
+     if (flags.is_symbol)      { res |= CAT_S; }
+     if (flags.is_whitespace)  { res |= CAT_SPACE; }
+     if ('0' <= cpt && cpt <= '9') { res |= CAT_DIGIT; }
+-    if ((res & (CAT_LU | CAT_LL | CAT_LO | CAT_M | CAT_N)) || cpt == '_') { res |= CAT_WORD; }
++    if (flags.is_letter || flags.is_accent_mark || flags.is_number || cpt == '_') { res |= CAT_WORD; }
+     if (unicode_cpt_is_han(cpt)) { res |= CAT_HAN; }
+     return res;
+ }
+@@ -141,10 +141,10 @@ cset none_of(std::initializer_list<cset> sets) {
+     return ~any_of(sets);
+ }
+ 
+-const cset L     = cats(CAT_LU | CAT_LL | CAT_LO);
++const cset L     = cats(CAT_LU | CAT_LL | CAT_LT | CAT_LO);
+ const cset Lu    = cats(CAT_LU);
+ const cset Ll    = cats(CAT_LL);
+-const cset Lt    = cats(CAT_LO);
++const cset Lt    = cats(CAT_LT);
+ const cset Lm    = cats(CAT_LO);
+ const cset Lo    = cats(CAT_LO);
+ const cset M     = cats(CAT_M);
+diff --git a/src/llama-vocab-regex.h b/src/llama-vocab-regex.h
+index dd4e63bbd..ba95d05c3 100644
+--- a/src/llama-vocab-regex.h
++++ b/src/llama-vocab-regex.h
+@@ -19,7 +19,7 @@ enum cat : uint32_t {
+     CAT_N     = 1u << 0,
+     CAT_LU    = 1u << 1,
+     CAT_LL    = 1u << 2,
+-    CAT_LO    = 1u << 3,  // Lt, Lm and Lo are not told apart
++    CAT_LO    = 1u << 3,  // Lm and Lo are not told apart
+     CAT_M     = 1u << 4,
+     CAT_P     = 1u << 5,
+     CAT_S     = 1u << 6,
+@@ -27,6 +27,7 @@ enum cat : uint32_t {
+     CAT_DIGIT = 1u << 8,  // ASCII digits only
+     CAT_WORD  = 1u << 9,  // letter, mark, number or '_', for \b
+     CAT_HAN   = 1u << 10,
++    CAT_LT    = 1u << 11,
+ };
+ 
+ uint32_t cats_from_cpt(uint32_t cpt);
+@@ -64,7 +65,7 @@ cset none_of(std::initializer_list<cset> sets);
+ extern const cset L;
+ extern const cset Lu;
+ extern const cset Ll;
+-extern const cset Lt; // same as Lm and Lo
++extern const cset Lt;
+ extern const cset Lm;
+ extern const cset Lo;
+ extern const cset M;
+diff --git a/src/llama-vocab.cpp b/src/llama-vocab.cpp
+index a4c64f775..15ca961ed 100644
+--- a/src/llama-vocab.cpp
++++ b/src/llama-vocab.cpp
+@@ -366,25 +366,13 @@ llama_vocab_bpe_pre llama_vocab_get_bpe_pre(enum llama_vocab_pre_type type) {
+     // words of the o200k regex, split on case
+     const cset upper = any_of({Lu, Lt, Lm, Lo, M});
+     const cset lower = any_of({Ll, Lm, Lo, M});
+-    const expr o200k_words =
+-        // [^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]*[\p{Ll}\p{Lm}\p{Lo}\p{M}]+(?i:'s|'t|'re|'ve|'m|'ll|'d)?
+-        (prefix + star(upper) + plus(lower) + opt(contractions_i))
+-            // [^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]+[\p{Ll}\p{Lm}\p{Lo}\p{M}]*(?i:'s|'t|'re|'ve|'m|'ll|'d)?
+-            | (prefix + plus(upper) + star(lower) + opt(contractions_i));
+-
+-    // same words, but only the ASCII letters have a case
+-    const cset upper_ascii = (L | M) - range("a", "z");
+-    const cset lower_ascii = (L | M) - range("A", "Z");
+     const expr tekken_words =
+-        // [^\r\n\p{L}\p{N}]?((?=[\p{L}\p{M}])([^a-z]))*((?=[\p{L}\p{M}])([^A-Z]))+
+-        (prefix + star(upper_ascii) + plus(lower_ascii))
+-            // [^\r\n\p{L}\p{N}]?((?=[\p{L}\p{M}])([^a-z]))+((?=[\p{L}\p{M}])([^A-Z]))*
+-            | (prefix + plus(upper_ascii) + star(lower_ascii));
+-    const expr tekken_words_c =
+-        // [^\r\n\p{L}\p{N}]?((?=[\p{L}\p{M}])([^a-z]))*((?=[\p{L}\p{M}])([^A-Z]))+(?i:'s|'t|'re|'ve|'m|'ll|'d)?
+-        (prefix + star(upper_ascii) + plus(lower_ascii) + opt(contractions_i))
+-            // [^\r\n\p{L}\p{N}]?((?=[\p{L}\p{M}])([^a-z]))+((?=[\p{L}\p{M}])([^A-Z]))*(?i:'s|'t|'re|'ve|'m|'ll|'d)?
+-            | (prefix + plus(upper_ascii) + star(lower_ascii) + opt(contractions_i));
++        // [^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]*[\p{Ll}\p{Lm}\p{Lo}\p{M}]+
++        (prefix + star(upper) + plus(lower))
++            // [^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]+[\p{Ll}\p{Lm}\p{Lo}\p{M}]*
++            | (prefix + plus(upper) + star(lower));
++    // <tekken words>(?i:'s|'t|'re|'ve|'m|'ll|'d)?
++    const expr o200k_words = tekken_words + opt(contractions_i);
+ 
+     const expr deepseek3 =
+         // [!"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{|}~][A-Za-z]+
+@@ -691,10 +679,9 @@ llama_vocab_bpe_pre llama_vocab_get_bpe_pre(enum llama_vocab_pre_type type) {
+         case LLAMA_VOCAB_PRE_TYPE_GRANITE_EMB_MULTI:
+             // original regex from tokenizer.json:
+             // "<o200k words>|\p{N}{1,3}| ?[^\s\p{L}\p{N}]+[\r\n/]*|\s*[\r\n]+|\s+(?!\S)|\s+"
+-            // only the ASCII letters have a case here, see tekken_words_c
+             res.regexes = {
+-                // <tekken words with contractions>
+-                tekken_words_c
++                // <o200k words>
++                o200k_words
+                     // \p{N}{1,3}
+                     | rep(N, 1, 3)
+                     // <space>?[^\s\p{L}\p{N}]+[\r\n/]*
 diff --git a/src/models/dflash.cpp b/src/models/dflash.cpp
 index 759ea5b16..e5984a333 100644
 --- a/src/models/dflash.cpp
@@ -8534,6 +9243,133 @@ index 88311adb0..74523dff9 100644
  
              gate = ggml_sigmoid(ctx0, gate);
              cb(gate, "attn_gate_sig", il);
+diff --git a/src/unicode-data.cpp b/src/unicode-data.cpp
+index c37456aed..96bc41b95 100644
+--- a/src/unicode-data.cpp
++++ b/src/unicode-data.cpp
+@@ -221,13 +221,13 @@ const std::initializer_list<std::pair<uint32_t, uint16_t>> unicode_ranges_flags
+ {0x0001BD, 0x0204},
+ {0x0001C0, 0x0004},
+ {0x0001C4, 0x0404},
+-{0x0001C5, 0x0004},
++{0x0001C5, 0x1004},
+ {0x0001C6, 0x0204},
+ {0x0001C7, 0x0404},
+-{0x0001C8, 0x0004},
++{0x0001C8, 0x1004},
+ {0x0001C9, 0x0204},
+ {0x0001CA, 0x0404},
+-{0x0001CB, 0x0004},
++{0x0001CB, 0x1004},
+ {0x0001CC, 0x0204},
+ {0x0001CD, 0x0404},
+ {0x0001CE, 0x0204},
+@@ -264,7 +264,7 @@ const std::initializer_list<std::pair<uint32_t, uint16_t>> unicode_ranges_flags
+ {0x0001EE, 0x0404},
+ {0x0001EF, 0x0204},
+ {0x0001F1, 0x0404},
+-{0x0001F2, 0x0004},
++{0x0001F2, 0x1004},
+ {0x0001F3, 0x0204},
+ {0x0001F4, 0x0404},
+ {0x0001F5, 0x0204},
+@@ -1615,16 +1615,16 @@ const std::initializer_list<std::pair<uint32_t, uint16_t>> unicode_ranges_flags
+ {0x001F70, 0x0204},
+ {0x001F7E, 0x0001},
+ {0x001F80, 0x0204},
+-{0x001F88, 0x0004},
++{0x001F88, 0x1004},
+ {0x001F90, 0x0204},
+-{0x001F98, 0x0004},
++{0x001F98, 0x1004},
+ {0x001FA0, 0x0204},
+-{0x001FA8, 0x0004},
++{0x001FA8, 0x1004},
+ {0x001FB0, 0x0204},
+ {0x001FB5, 0x0001},
+ {0x001FB6, 0x0204},
+ {0x001FB8, 0x0404},
+-{0x001FBC, 0x0004},
++{0x001FBC, 0x1004},
+ {0x001FBD, 0x0040},
+ {0x001FBE, 0x0204},
+ {0x001FBF, 0x0040},
+@@ -1632,7 +1632,7 @@ const std::initializer_list<std::pair<uint32_t, uint16_t>> unicode_ranges_flags
+ {0x001FC5, 0x0001},
+ {0x001FC6, 0x0204},
+ {0x001FC8, 0x0404},
+-{0x001FCC, 0x0004},
++{0x001FCC, 0x1004},
+ {0x001FCD, 0x0040},
+ {0x001FD0, 0x0204},
+ {0x001FD4, 0x0001},
+@@ -1648,7 +1648,7 @@ const std::initializer_list<std::pair<uint32_t, uint16_t>> unicode_ranges_flags
+ {0x001FF5, 0x0001},
+ {0x001FF6, 0x0204},
+ {0x001FF8, 0x0404},
+-{0x001FFC, 0x0004},
++{0x001FFC, 0x1004},
+ {0x001FFD, 0x0040},
+ {0x001FFF, 0x0001},
+ {0x002000, 0x0008},
+diff --git a/src/unicode.cpp b/src/unicode.cpp
+index 4dfb9f133..2f685ee42 100644
+--- a/src/unicode.cpp
++++ b/src/unicode.cpp
+@@ -922,7 +922,7 @@ std::vector<size_t> unicode_split_kimi_k2(const std::vector<uint32_t> & cpts, co
+         // [\p{Ll}\p{Lm}\p{Lo}\p{M}&&[^\p{Han}]]
+         auto _is_lower = [&] (const size_t pos) -> bool {
+             const auto flags = _get_flags(pos);
+-            return ((flags.is_letter && !flags.is_uppercase) || flags.is_accent_mark) && !_is_han(pos);
++            return ((flags.is_letter && !flags.is_uppercase && !flags.is_titlecase) || flags.is_accent_mark) && !_is_han(pos);
+         };
+ 
+         // [^\r\n\p{L}\p{N}]
+@@ -1425,7 +1425,7 @@ std::vector<size_t> unicode_split_flint_words(const std::vector<uint32_t> & cpts
+         // [\p{Ll}\p{Lm}\p{Lo}\p{M}]: letters except uppercase, plus marks (Lt shares the Lm/Lo byte)
+         auto _is_lower_class = [&] (const size_t pos) {
+             const auto f = _get_flags(pos);
+-            return f.is_accent_mark || (f.is_letter && !f.is_uppercase);
++            return f.is_accent_mark || (f.is_letter && !f.is_uppercase && !f.is_titlecase);
+         };
+         auto _is_ps = [&] (const size_t pos) {
+             const auto f = _get_flags(pos);
+diff --git a/src/unicode.h b/src/unicode.h
+index b432f7de7..850eb7561 100644
+--- a/src/unicode.h
++++ b/src/unicode.h
+@@ -20,6 +20,7 @@ struct unicode_cpt_flags {
+         LOWERCASE       = 0x0200,  // regex: \p{Ll}
+         UPPERCASE       = 0x0400,  // regex: \p{Lu}
+         NFD             = 0x0800,
++        TITLECASE       = 0x1000,  // regex: \p{Lt}
+     };
+ 
+     // codepoint type
+@@ -36,6 +37,7 @@ struct unicode_cpt_flags {
+     uint16_t is_lowercase   : 1;  // regex: \p{Ll}
+     uint16_t is_uppercase   : 1;  // regex: \p{Lu}
+     uint16_t is_nfd         : 1;
++    uint16_t is_titlecase   : 1;  // regex: \p{Lt}
+ 
+     // decode from uint16
+     inline unicode_cpt_flags(const uint16_t flags = 0) {
+@@ -54,6 +56,7 @@ struct unicode_cpt_flags {
+         is_lowercase   = (flags & LOWERCASE)   ? 1 : 0;
+         is_uppercase   = (flags & UPPERCASE)   ? 1 : 0;
+         is_nfd         = (flags & NFD)         ? 1 : 0;
++        is_titlecase   = (flags & TITLECASE)   ? 1 : 0;
+ #else
+ #error Unexpected or undefined __BYTE_ORDER__
+ #endif
+@@ -76,6 +79,7 @@ struct unicode_cpt_flags {
+             + is_lowercase   * LOWERCASE
+             + is_uppercase   * UPPERCASE
+             + is_nfd         * NFD
++            + is_titlecase   * TITLECASE
+             ;
+ 
+         return result;
 diff --git a/tests/CMakeLists.txt b/tests/CMakeLists.txt
 index 3c61e1c06..b00a60d48 100644
 --- a/tests/CMakeLists.txt
@@ -8549,6 +9385,261 @@ index 3c61e1c06..b00a60d48 100644
  if (GGML_CPU AND (NOT WIN32 OR NOT BUILD_SHARED_LIBS))
      llama_build(test-fp8.cpp)
      set(FP8_MODEL_DIR "${CMAKE_CURRENT_BINARY_DIR}/test-models-fp8")
+diff --git a/tests/pre-tokenizer/known-mismatches.txt b/tests/pre-tokenizer/known-mismatches.txt
+index 71df18388..5d63a94bd 100644
+--- a/tests/pre-tokenizer/known-mismatches.txt
++++ b/tests/pre-tokenizer/known-mismatches.txt
+@@ -1,12 +1,6 @@
+ # texts (0-based index in texts.txt) where llama.cpp does not match the reference yet, not checked by test-unicode
+ 2 DEEPSEEK_LLM: 21-23 79-81 137-139 195-197 253-255 311-313 369-371 427-429 485-487 543-545 601-603 659-661 717-719 775-777 833-835 891-893 949-951 1007-1009 1065-1067 1123-1125 1180-1184 1218-1391 1412-1416 1471-1473 1529-1531 1587-1589 1645-1647 1703-1705 1761-1763 1819-1821 1877-1879 1935-1937 1993-1995 2051-2053 2109-2111 2167-2169 2225-2227 2283-2285 2341-2343 2399-2401 2457-2459 2515-2517 2573-2575 2631-2633 2689-2691 2747-2749 2805-2807 2863-2865 2921-2923 2979-2981 3037-3039 3095-3097 3153-3155 3211-3213 3269-3271 3327-3329 3367-3368 3371 3377-3379 3381 3384 3386 3388-3389 3401 3403-3404 3406-3408 3411 3413 3415 3417 3428-3429 3431 3433-3436 3440 3443-3444 3447 3450-3451 3453 3455 3468 3471 3475-3476 3478-3480 3482 3485 3489 3491-3494 3496-3498 3500 3502 3505 3507 3510-3515 3517-3518 3521 3524 3527-3529 3532 3537-3540 3543 3545-3548 3550 3555-3557 3561-3562 3564-3567 3573 3576 3578 3580 3585 3588-3594 3601 3603-3605 3608 3612-3613 3616 3619-3621 3626-3628 3630 3637 3640 3642-3647 3650 3652-3653 3655 3660-3661 3663-3664 3666-3668 3670-3671 3673 3676 3678 3680-3681 3683-3684 3687-3689 3692 3696-3697 3704-3707 3710 3714 3716-3717 3721 3728-3730 3735 3737-3739 3741 3744 3746 3748 3750 3753 3755-3756 3759 3762-3765 3767-3770 3772-3775 3777 3789-3790 3793 3795-3796 3799-3801 3804 3806-3807 3810-3811 3813 3816 3824-3825 3829 3831-3832 3835 3837-3838 3840 3844-3847 3851-3852 3854 3856 3858 3862-3863
+-20 TEKKEN: 36-39 41 46 56 152-155 157 162 172 790-793 795 800 810 906-909 911 916 926 1080-1083 1085 1090 1100 1104 1138-1141 1143 1148 1158 2032 2066-2069 2071 2076 2086 2089 2147 2205 2263 2356-2359 2361 2376 2379 2472-2475 2477 2492 2530-2533 2535 2550 2588-2591 2593 2608 2670 2704-2707 2709 2714 2724 2762-2765 2767 2782 2820-2823 2825 2840 2878-2881 2883 2898 2936-2939 2941 2956 2994-2997 2999 3014 3249 3369 3373 3375 3377-3378 3382 3384 3387 3398-3399 3401-3402 3408 3421 3423 3426 3430 3432 3435 3441 3448 3450 3452 3456-3457 3463 3465 3469 3474 3477 3479 3481 3487 3491 3495 3499 3501 3508 3514 3519 3521-3522 3531 3534 3538 3540-3541 3544-3545 3547 3552-3553 3555 3557 3561 3564 3566-3567 3569 3573 3576 3579 3582-3584 3588 3591 3593 3597-3599 3601 3603 3607 3609 3612 3614 3616 3620-3621 3625 3627 3635-3636 3642 3645-3647 3658-3660 3663 3665 3669-3670 3678 3680 3685 3691 3696 3700 3704 3706 3711 3715 3718 3720 3734 3737-3738 3745 3750 3753 3759-3760 3765-3768 3774 3780 3786 3793 3800 3803 3807-3808 3814 3817 3822 3828 3835-3842 3844 3847 3849-3852 3855 3860 3862
+-29 GPT4O: 36-39 41 46 56 152-155 157 162 172 790-793 795 800 810 906-909 911 916 926 1080-1083 1085 1090 1100 1104 1138-1141 1143 1148 1158 2032 2066-2069 2071 2076 2086 2089 2147 2205 2263 2356-2359 2361 2376 2379 2472-2475 2477 2492 2530-2533 2535 2550 2588-2591 2593 2608 2670 2704-2707 2709 2714 2724 2762-2765 2767 2782 2820-2823 2825 2840 2878-2881 2883 2898 2936-2939 2941 2956 2994-2997 2999 3014 3249 3369 3375 3377-3378 3384 3387 3398-3399 3401-3402 3408 3421 3423 3426 3430 3432 3435 3441 3448 3450 3452 3456-3457 3465 3469 3474 3479 3481 3487 3491 3499 3501 3508 3514 3519 3521 3531 3534 3538 3540-3541 3544-3545 3547 3552-3553 3555 3557 3561 3564 3566-3567 3569 3573 3576 3582-3584 3591 3593 3597-3599 3601 3603 3607 3609 3614 3616 3620-3621 3627 3635-3636 3642 3645-3647 3658 3663 3665 3669 3678 3680 3685 3691 3696 3700 3704 3706 3715 3718 3720 3734 3737-3738 3745 3750 3753 3759-3760 3765-3768 3774 3780 3786 3793 3800 3803 3807-3808 3814 3817 3822 3828 3835-3842 3844 3847 3849-3852 3855 3860 3862
+ 30 SUPERBPE: 1182 1240-1241 1296-1299 1356-1357 1414 3371 3451 3476 3482 3517 3537 3566-3567 3666 3688 3717 3770 3796 3807 3831 3844-3845
+-41 MINIMAX_M2: 36-39 41 46 56 152-155 157 162 172 790-793 795 800 810 906-909 911 916 926 1080-1083 1085 1090 1100 1104 1138-1141 1143 1148 1158 2032 2066-2069 2071 2076 2086 2089 2147 2205 2263 2356-2359 2361 2376 2379 2472-2475 2477 2492 2530-2533 2535 2550 2588-2591 2593 2608 2670 2704-2707 2709 2714 2724 2762-2765 2767 2782 2820-2823 2825 2840 2878-2881 2883 2898 2936-2939 2941 2956 2994-2997 2999 3014 3249 3369 3375 3377-3378 3384 3387 3398-3399 3401-3402 3408 3421 3423 3426 3430 3432 3435 3441 3448 3450 3452 3456-3457 3465 3469 3474 3479 3481 3487 3491 3499 3501 3508 3514 3519 3521 3531 3534 3538 3540-3541 3544-3545 3547 3552-3553 3555 3557 3561 3564 3566-3567 3569 3573 3576 3582-3584 3591 3593 3597-3599 3601 3603 3607 3609 3614 3616 3620-3621 3627 3635-3636 3642 3645-3647 3658 3663 3665 3669 3678 3680 3685 3691 3696 3700 3704 3706 3715 3718 3720 3734 3737-3738 3745 3750 3753 3759-3760 3765-3768 3774 3780 3786 3793 3800 3803 3807-3808 3814 3817 3822 3828 3835-3842 3844 3847 3849-3852 3855 3860 3862
+ 42 AFMOE: 44 102 160 218 276 334 368-372 392 450 624 682 740 1088 1146 1184 1242 1300 1358 1412-1413 1415 2074 2132 2190 2248 2306 2364 2422 2480 2538 2552-2556 2587-2595 2598-2599 2603 2608 2630-2634 2654 2712 2770 2834 2892 2948-2949 3002 3292 3326-3330 3350 3366-3368 3371 3373 3383 3394 3399 3403 3406 3408 3423 3425 3430 3433-3434 3442 3461 3464 3472 3475 3477 3479-3481 3487 3496-3497 3510 3512 3541-3542 3556 3562-3564 3569 3572 3577 3584-3586 3592 3598 3601 3606 3612 3621 3626-3627 3642 3656 3658 3660-3661 3672-3674 3680 3682 3689 3691 3694 3701-3702 3704-3705 3708 3711 3714 3719 3725 3727 3739 3741 3747 3755 3759 3764-3766 3769 3774 3777 3779 3786 3789-3791 3799 3806 3812-3815 3819-3821 3825 3834 3837 3847 3849-3853 3855-3856 3858 3863
+-44 YOUTU: 39 155 793 909 1083 1141 2069 2263 2298-2300 2303 2318 2359 2475 2533 2591 2707 2765 3398 3400-3401 3419 3421 3481 3531 3533 3555 3569 3574 3591 3597 3663 3685 3689 3715 3738 3753 3786 3822 3835 3837 3844 3852 3862
+-47 TINY_AYA: 39 155 368-371 793 909 1083 1141 1218-1222 1242 1246 1253-1262 1264-1269 1274 1300 1412-1413 1415 2069 2263 2298-2300 2303 2318 2359 2475 2533 2591 2707 2765 2823 2881 2939 2997 3368 3384 3386 3389 3398 3400-3401 3417 3419 3421 3433-3435 3444 3447 3451 3457 3468 3475 3479 3481 3492 3502 3512-3513 3517 3519 3528 3531 3533 3537 3543 3545 3553 3555-3556 3562 3567 3569 3574 3577 3586 3591-3592 3597 3599 3601 3612 3640 3660 3663 3665 3671 3678 3683-3685 3689 3706 3715 3729 3738-3739 3753 3762 3764 3767-3768 3773-3774 3777 3786 3790 3804 3806 3811 3822 3835 3837 3844 3852 3862
+-54 GRANITE_EMB_MULTI: 36-39 41 46 56 152-155 157 162 172 790-793 795 800 810 906-909 911 916 926 1080-1083 1085 1090 1100 1104 1138-1141 1143 1148 1158 2032 2066-2069 2071 2076 2086 2089 2147 2205 2263 2356-2359 2361 2376 2379 2472-2475 2477 2492 2530-2533 2535 2550 2588-2591 2593 2608 2670 2704-2707 2709 2714 2724 2762-2765 2767 2782 2820-2823 2825 2840 2878-2881 2883 2898 2936-2939 2941 2956 2994-2997 2999 3014 3249 3369 3375 3377-3378 3384 3387 3398-3399 3401-3402 3408 3421 3423 3426 3430 3432 3435 3441 3448 3450 3452 3456-3457 3465 3469 3474 3479 3481 3487 3491 3499 3501 3508 3514 3519 3521 3531 3534 3538 3540-3541 3544-3545 3547 3552-3553 3555 3557 3561 3564 3566-3567 3569 3573 3576 3582-3584 3591 3593 3597-3599 3601 3603 3607 3609 3614 3616 3620-3621 3627 3635-3636 3642 3645-3647 3658 3663 3665 3669 3678 3680 3685 3691 3696 3700 3704 3706 3715 3718 3720 3734 3737-3738 3745 3750 3753 3759-3760 3765-3768 3774 3780 3786 3793 3800 3803 3807-3808 3814 3817 3822 3828 3835-3842 3844 3847 3849-3852 3855 3860 3862
++47 TINY_AYA: 368-371 1218-1222 1242 1246 1253-1262 1264-1269 1274 1300 1412-1413 1415 3368 3384 3386 3389 3417 3433-3435 3444 3447 3451 3468 3475 3479 3492 3502 3512-3513 3517 3528 3537 3543 3545 3556 3562 3567 3577 3586 3591-3592 3601 3612 3640 3660 3663 3671 3678 3683-3684 3689 3706 3729 3739 3762 3764 3767-3768 3773-3774 3777 3790 3804 3806 3811 3844
+ 56 LAGUNA: 9 67 125 183 241 299 357 415 473 522-579 589 647 705 763 821 879 937 995 1053 1111 1169 1227 1285 1343 1401 1459 1517 1575 1633 1691 1749 1807 1865 1923 1981 2039 2097 2155 2213 2271 2329 2387 2445 2503 2561 2619 2677 2735 2793 2851 2909 2967 3025 3083 3141 3199 3257 3315 3367 3374 3376 3379 3402 3406 3408 3422-3423 3428 3438 3445 3456 3462 3473-3474 3476 3478-3479 3482-3483 3492 3497 3502-3503 3509 3512 3514 3517-3519 3529 3531 3535 3540 3543 3545 3549 3551-3552 3555 3565 3567 3577 3585-3586 3591-3592 3598 3620 3623 3630 3636 3638-3639 3645-3646 3650 3652 3659 3665 3669 3675 3680-3681 3702-3703 3715-3716 3724 3734 3739-3740 3745 3747 3753 3760 3762 3767 3775 3779 3787 3789 3801 3810 3820 3827 3838 3855-3856 3862
+-62 FLINT: 39 155 793 909 1083 1141 2069 2263 2298-2300 2303 2318 2359 2475 2533 2591 2707 2765 2939 2997 3398 3400-3401 3419 3421 3457 3481 3531 3533 3553 3555 3569 3574 3591 3597 3663 3685 3689 3715 3738 3753 3767 3786 3822 3835 3837 3844 3852 3862
+diff --git a/tests/test-chat.cpp b/tests/test-chat.cpp
+index ced03a00b..7d9383a7b 100644
+--- a/tests/test-chat.cpp
++++ b/tests/test-chat.cpp
+@@ -7910,66 +7910,10 @@ static void test_template_output_peg_parsers(bool detailed_debug) {
+             .run();
+     }
+ 
+-    // Olala format tests
+-    {
+-        auto tst = peg_tester("models/templates/OVHaiLLM-Olala-v1.0-mini.jinja", detailed_debug);
+-        tst.specials({ "<|im_start|>", "<|channel_start|>", "<|channel_end|>", "<|content|>" });
+-
+-        // The generation prompt opens the analysis channel, the answer follows in the final channel
+-        tst.test("I'm\nthinking<|channel_end|><|channel_start|>final<|content|>Hello, world!\nWhat's up?<|channel_end|>")
+-            .reasoning_format(COMMON_REASONING_FORMAT_AUTO)
+-            .expect(message_assist_thoughts)
+-            .run();
+-
+-        // Without reasoning extraction the analysis channel stays in the content
+-        tst.test("I'm\nthinking<|channel_end|><|channel_start|>final<|content|>Hello, world!\nWhat's up?<|channel_end|>")
+-            .reasoning_format(COMMON_REASONING_FORMAT_NONE)
+-            .expect_content("<|channel_start|>analysis<|content|>I'm\nthinking<|channel_end|>Hello, world!\nWhat's up?")
+-            .run();
+-
+-        // A tool call after an empty answer, its id is kept
+-        tst.test("I'm\nthinking<|channel_end|><|channel_start|>final<|content|><|channel_end|>"
+-                 "<|channel_start|>tools<|content|><toolcalls><call id=\"call_0\"><name>special_function</name>"
+-                 "<arguments>{\"arg1\": 1}</arguments></call></toolcalls><|channel_end|>")
+-            .tools({ special_function_tool })
+-            .reasoning_format(COMMON_REASONING_FORMAT_AUTO)
+-            .expect_reasoning("I'm\nthinking")
+-            .expect_tool_calls({ { "special_function", R"({"arg1": 1})", "call_0" } })
+-            .run();
+-
+-        // Parallel calls, written over several lines
+-        tst.test("<|channel_end|><|channel_start|>tools<|content|><toolcalls>\n"
+-                 "    <call id=\"call_1\">\n        <name>special_function</name>\n        <arguments>{\"arg1\": 1}</arguments>\n    </call>\n"
+-                 "    <call id=\"call_2\">\n        <name>special_function_with_opt</name>\n        <arguments>{\"arg1\": 1, \"arg2\": 2}</arguments>\n    </call>\n"
+-                 "</toolcalls><|channel_end|>")
+-            .tools({ special_function_tool, special_function_tool_with_optional_param })
+-            .parallel_tool_calls(true)
+-            .reasoning_format(COMMON_REASONING_FORMAT_AUTO)
+-            .expect_tool_calls({
+-                { "special_function", R"({"arg1": 1})", "call_1" },
+-                { "special_function_with_opt", R"({"arg1": 1, "arg2": 2})", "call_2" },
+-            })
+-            .run();
+-
+-        // Tool markup in the answer is content, not a call
+-        tst.test("<|channel_end|><|channel_start|>final<|content|>Call it like <toolcalls></toolcalls><|channel_end|>")
+-            .tools({ special_function_tool })
+-            .reasoning_format(COMMON_REASONING_FORMAT_AUTO)
+-            .expect_content("Call it like <toolcalls></toolcalls>")
+-            .run();
+-
+-        // Structured output
+-        tst.test("I need JSON<|channel_end|><|channel_start|>final<|content|>" R"({"amount": 123.45, "date": "2025-12-03"})" "<|channel_end|>")
+-            .reasoning_format(COMMON_REASONING_FORMAT_AUTO)
+-            .json_schema(invoice_schema)
+-            .expect_reasoning("I need JSON")
+-            .expect_content(R"({"amount": 123.45, "date": "2025-12-03"})")
+-            .run();
+-    }
+-
+     // Muse Spark format tests
+     {
+         auto tst = peg_tester("models/templates/muse-spark.jinja", detailed_debug);
++        tst.specials({ "<|start|>", "<|message|>", "<|eom|>" });
+ 
+         const std::string call_markup =
+             "<atem:function_calls>\n"
+@@ -7979,14 +7923,14 @@ static void test_template_output_peg_parsers(bool detailed_debug) {
+             "</atem:function_calls>";
+ 
+         // A plain answer behaves as it does for Muse Glimmer
+-        tst.test(" to=user<|message|>Hello, world!\nWhat's up?<|eot|>")
++        tst.test(" to=user<|message|>Hello, world!\nWhat's up?")
+             .reasoning_format(COMMON_REASONING_FORMAT_AUTO)
+             .expect(message_assist)
+             .run();
+ 
+         // A commentary message is user facing content, not reasoning
+         tst.test(" to=commentary<|message|>Hello, world!\nWhat's up?<|eom|>"
+-                 "<|start|>assistant to=user<|message|>Done!<|eot|>")
++                 "<|start|>assistant to=user<|message|>Done!")
+             .reasoning_format(COMMON_REASONING_FORMAT_AUTO)
+             .expect_content("Hello, world!\nWhat's up?Done!")
+             .run();
+@@ -8004,7 +7948,7 @@ static void test_template_output_peg_parsers(bool detailed_debug) {
+         // Reasoning still reaches the reasoning channel with commentary in the picture
+         tst.test(" to=self<|message|>Thinking.<|eom|>"
+                  "<|start|>assistant to=commentary<|message|>Working on it.<|eom|>"
+-                 "<|start|>assistant to=user<|message|>Hello!<|eot|>")
++                 "<|start|>assistant to=user<|message|>Hello!")
+             .reasoning_format(COMMON_REASONING_FORMAT_AUTO)
+             .expect_reasoning("Thinking.")
+             .expect_content("Working on it.Hello!")
+@@ -8027,6 +7971,138 @@ static void test_template_output_peg_parsers(bool detailed_debug) {
+             .run();
+     }
+ 
++    // Muse Glimmer 1.5 format tests
++    {
++        auto tst = peg_tester("models/templates/muse-glimmer-1.5.jinja", detailed_debug);
++        tst.specials({ "<|start|>", "<|message|>", "<|eom|>" });
++
++        const std::string call_markup =
++            "<atem:function_calls>\n"
++            "<atem:invoke name=\"special_function\">\n"
++            "<atem:parameter name=\"arg1\">1</atem:parameter>\n"
++            "</atem:invoke>\n"
++            "</atem:function_calls>";
++
++        const std::string call_markup_with_opt =
++            "<atem:function_calls>\n"
++            "<atem:invoke name=\"special_function_with_opt\">\n"
++            "<atem:parameter name=\"arg1\">1</atem:parameter>\n"
++            "<atem:parameter name=\"arg2\">2</atem:parameter>\n"
++            "</atem:invoke>\n"
++            "</atem:function_calls>";
++
++        tst.test(" to=self<|message|>I'm\nthinking<|eom|>"
++                 "<|start|>assistant to=user<|message|>Hello, world!\nWhat's up?")
++            .reasoning_format(COMMON_REASONING_FORMAT_AUTO)
++            .expect(message_assist_thoughts)
++            .run();
++
++        // Commentary announces the work, then the tool call follows in the same generation
++        tst.test(" to=self<|message|>I'm\nthinking<|eom|>"
++                 "<|start|>assistant to=commentary<|message|>Let me look that up.<|eom|>"
++                 "<|start|>assistant to=special_function<|message|>" + call_markup)
++            .tools({ special_function_tool })
++            .reasoning_format(COMMON_REASONING_FORMAT_AUTO)
++            .expect_reasoning("I'm\nthinking")
++            .expect_content("Let me look that up.")
++            .expect_tool_calls({ { "special_function", R"({"arg1": 1})", {} } })
++            .expect_rules({ "tool-0", "tool-calls" })
++            .run();
++
++        // Required tool choice after a reasoning message, with no commentary in between
++        tst.test(" to=self<|message|>I'm\nthinking<|eom|>"
++                 "<|start|>assistant to=special_function<|message|>" + call_markup)
++            .tools({ special_function_tool })
++            .tool_choice(COMMON_CHAT_TOOL_CHOICE_REQUIRED)
++            .reasoning_format(COMMON_REASONING_FORMAT_AUTO)
++            .expect(message_assist_call_thoughts)
++            .run();
++
++        // Parallel calls, one message per call, the first name is a prefix of the second
++        tst.test(" to=special_function<|message|>" + call_markup + "<|eom|>"
++                 "<|start|>assistant to=special_function_with_opt<|message|>" + call_markup_with_opt)
++            .tools({ special_function_tool, special_function_tool_with_optional_param })
++            .parallel_tool_calls(true)
++            .reasoning_format(COMMON_REASONING_FORMAT_AUTO)
++            .expect_tool_calls({
++                { "special_function", R"({"arg1": 1})", {} },
++                { "special_function_with_opt", R"({"arg1": 1, "arg2": 2})", {} },
++            })
++            .run();
++
++        tst.test(" to=special_function_with_opt<|message|>" + call_markup_with_opt)
++            .tools({ special_function_tool, special_function_tool_with_optional_param })
++            .reasoning_format(COMMON_REASONING_FORMAT_AUTO)
++            .expect_tool_calls({ { "special_function_with_opt", R"({"arg1": 1, "arg2": 2})", {} } })
++            .run();
++
++        // Structured output after a reasoning message
++        tst.test(" to=self<|message|>I need to output the invoice details in JSON<|eom|>"
++                 "<|start|>assistant to=user<|message|>" R"({"amount": 123.45, "date": "2025-12-03"})")
++            .reasoning_format(COMMON_REASONING_FORMAT_AUTO)
++            .json_schema(invoice_schema)
++            .expect_reasoning("I need to output the invoice details in JSON")
++            .expect_content(R"({"amount": 123.45, "date": "2025-12-03"})")
++            .run();
++    }
++
++    // Olala format tests
++    {
++        auto tst = peg_tester("models/templates/OVHaiLLM-Olala-v1.0-mini.jinja", detailed_debug);
++        tst.specials({ "<|im_start|>", "<|channel_start|>", "<|channel_end|>", "<|content|>" });
++
++        // The generation prompt opens the analysis channel, the answer follows in the final channel
++        tst.test("I'm\nthinking<|channel_end|><|channel_start|>final<|content|>Hello, world!\nWhat's up?<|channel_end|>")
++            .reasoning_format(COMMON_REASONING_FORMAT_AUTO)
++            .expect(message_assist_thoughts)
++            .run();
++
++        // Without reasoning extraction the analysis channel stays in the content
++        tst.test("I'm\nthinking<|channel_end|><|channel_start|>final<|content|>Hello, world!\nWhat's up?<|channel_end|>")
++            .reasoning_format(COMMON_REASONING_FORMAT_NONE)
++            .expect_content("<|channel_start|>analysis<|content|>I'm\nthinking<|channel_end|>Hello, world!\nWhat's up?")
++            .run();
++
++        // A tool call after an empty answer, its id is kept
++        tst.test("I'm\nthinking<|channel_end|><|channel_start|>final<|content|><|channel_end|>"
++                 "<|channel_start|>tools<|content|><toolcalls><call id=\"call_0\"><name>special_function</name>"
++                 "<arguments>{\"arg1\": 1}</arguments></call></toolcalls><|channel_end|>")
++            .tools({ special_function_tool })
++            .reasoning_format(COMMON_REASONING_FORMAT_AUTO)
++            .expect_reasoning("I'm\nthinking")
++            .expect_tool_calls({ { "special_function", R"({"arg1": 1})", "call_0" } })
++            .run();
++
++        // Parallel calls, written over several lines
++        tst.test("<|channel_end|><|channel_start|>tools<|content|><toolcalls>\n"
++                 "    <call id=\"call_1\">\n        <name>special_function</name>\n        <arguments>{\"arg1\": 1}</arguments>\n    </call>\n"
++                 "    <call id=\"call_2\">\n        <name>special_function_with_opt</name>\n        <arguments>{\"arg1\": 1, \"arg2\": 2}</arguments>\n    </call>\n"
++                 "</toolcalls><|channel_end|>")
++            .tools({ special_function_tool, special_function_tool_with_optional_param })
++            .parallel_tool_calls(true)
++            .reasoning_format(COMMON_REASONING_FORMAT_AUTO)
++            .expect_tool_calls({
++                { "special_function", R"({"arg1": 1})", "call_1" },
++                { "special_function_with_opt", R"({"arg1": 1, "arg2": 2})", "call_2" },
++            })
++            .run();
++
++        // Tool markup in the answer is content, not a call
++        tst.test("<|channel_end|><|channel_start|>final<|content|>Call it like <toolcalls></toolcalls><|channel_end|>")
++            .tools({ special_function_tool })
++            .reasoning_format(COMMON_REASONING_FORMAT_AUTO)
++            .expect_content("Call it like <toolcalls></toolcalls>")
++            .run();
++
++        // Structured output
++        tst.test("I need JSON<|channel_end|><|channel_start|>final<|content|>" R"({"amount": 123.45, "date": "2025-12-03"})" "<|channel_end|>")
++            .reasoning_format(COMMON_REASONING_FORMAT_AUTO)
++            .json_schema(invoice_schema)
++            .expect_reasoning("I need JSON")
++            .expect_content(R"({"amount": 123.45, "date": "2025-12-03"})")
++            .run();
++    }
++
+     // GPT-OSS format tests
+     {
+         auto tst = peg_tester("models/templates/openai-gpt-oss-120b.jinja", detailed_debug);
 diff --git a/tests/test-mtmd-impl.cpp b/tests/test-mtmd-impl.cpp
 index 10b675cc0..23fff5b27 100644
 --- a/tests/test-mtmd-impl.cpp
