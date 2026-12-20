@@ -60,7 +60,9 @@ every setup, because the drafter guesses fewer words correctly. Single runs vary
 You need:
 
 - Linux with an NVIDIA card of 24 GB. Tested on the RTX 3090 only. RTX 30 and newer should build, but the kernels are tuned
-  for the 3090. AMD, Windows and WSL are untested.
+  for the 3090. AMD and WSL are untested.
+  For native Windows 11 there is an unofficial build by ApatheticMioz:
+  [glimmer-turbo-win](https://github.com/ApatheticMioz/glimmer-turbo-win). I have not checked its scripts or binaries.
 - A recent NVIDIA driver and the CUDA toolkit (tested with CUDA 13.5), plus `git`, `cmake`, `curl` and a C++ compiler
   - Arch: `sudo pacman -S --needed cuda cmake git base-devel`
   - Ubuntu: install CUDA from [NVIDIA](https://developer.nvidia.com/cuda-downloads), then `sudo apt install build-essential cmake git curl`

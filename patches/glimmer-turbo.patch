@@ -2206,10 +2206,10 @@ index 000000000..6d3c04aa2
 +}
 diff --git a/ggml/src/ggml-cuda/dflash2-fuse.cu b/ggml/src/ggml-cuda/dflash2-fuse.cu
 new file mode 100644
-index 000000000..68d0c8b9f
+index 000000000..4acd7659b
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/dflash2-fuse.cu
-@@ -0,0 +1,458 @@
+@@ -0,0 +1,461 @@
 +// The small operations between the matmuls of a DFlash2 drafter layer, fused with each other and with the conversion of the activations
 +
 +#include "bf16.cuh"
@@ -2274,6 +2274,7 @@ index 000000000..68d0c8b9f
 +template <bool is_conv, bool is_res>
 +static __global__ void __launch_bounds__(1024, 1) d2_norm(
 +        const d2_conv a, const float4 * x, const float4 * w, float4 * sum, float4 * out, bf16_act * act, const float eps, const int n4) {
++    ggml_cuda_pdl_sync();
 +    const int t = blockIdx.x, tid = threadIdx.x;
 +    __shared__ float s_sum[32];
 +
@@ -2320,6 +2321,7 @@ index 000000000..68d0c8b9f
 +// dst = conv(..) and its quantized activations, one warp per position and 256 values
 +template <bool is_res, int P>
 +static __global__ void __launch_bounds__(256) d2_conv_quantize(const d2_conv a, float * dst, u4_act<P> * act, const int nu, const int ncg, const int ncol) {
++    ggml_cuda_pdl_sync();
 +    const int u = blockIdx.x, c = blockIdx.y*8 + threadIdx.y;
 +    float4 v[2] = {};
 +    if (c < ncol) {
@@ -2352,6 +2354,7 @@ index 000000000..68d0c8b9f
 +
 +// One warp per head vector of 128 values. Q: RMS norm*wq, rope -> F32; K: the same with wk -> F16 cache; V -> F16 cache
 +static __global__ void __launch_bounds__(256, 1) d2_kv(const __grid_constant__ d2_kv_args a, const int n_vec, const int n_vec_layer) {
++    ggml_cuda_pdl_sync();
 +    const int lane = threadIdx.x%32;
 +    const int i    = blockIdx.x*8 + threadIdx.x/32;
 +    if (i >= n_vec) {
@@ -3631,10 +3634,10 @@ index ab739452d..c7b5a546b 100644
      if (ggml_get_src_scale(dst, 0) != nullptr && !scale_folded) {
 diff --git a/ggml/src/ggml-cuda/smallops-fattn.cuh b/ggml/src/ggml-cuda/smallops-fattn.cuh
 new file mode 100644
-index 000000000..ed74222ba
+index 000000000..54b97d04f
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/smallops-fattn.cuh
-@@ -0,0 +1,399 @@
+@@ -0,0 +1,401 @@
 +#pragma once
 +
 +// Flash attention on a q8_0 KV cache: 2 K/V heads per row of 256 values, 16 query heads per K/V head, head size 128.
@@ -3800,6 +3803,7 @@ index 000000000..ed74222ba
 +static __global__ void smallops_attn(
 +        const so_query * Q, const char * K, const char * V, const half * mask, const int64_t mask_stride,
 +        float * parts, float2 * meta, const int n_rows, const int n_batches, const float scale) {
++    ggml_cuda_pdl_sync();
 +    const int lane = threadIdx.x % 32;
 +    const int head = blockIdx.z;
 +    const int row  = blockIdx.y*W + threadIdx.x/32;
@@ -4019,6 +4023,7 @@ index 000000000..ed74222ba
 +__launch_bounds__(256, 1)
 +static __global__ void smallops_attn_combine(
 +        const float4 * parts, const float2 * meta, const float4 * gate, float4 * dst, const int n_heads, const int n_chunks) {
++    ggml_cuda_pdl_sync();
 +    const int lane = threadIdx.x % 32;
 +    const int i    = blockIdx.x*8 + threadIdx.x/32;
 +    if (i < n_heads) {
@@ -4036,10 +4041,10 @@ index 000000000..ed74222ba
 +}
 diff --git a/ggml/src/ggml-cuda/smallops-kernels.cuh b/ggml/src/ggml-cuda/smallops-kernels.cuh
 new file mode 100644
-index 000000000..2665483bc
+index 000000000..e64d6a6f2
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/smallops-kernels.cuh
-@@ -0,0 +1,255 @@
+@@ -0,0 +1,258 @@
 +#pragma once
 +
 +#include "smallops-fattn.cuh"
@@ -4107,6 +4112,7 @@ index 000000000..2665483bc
 +        const float4 * q, const float4 * k, const float4 * v, const float4 * wq, const float4 * wk,
 +        so_query * q_out, char * k_cache, char * v_cache, const int64_t * k_idxs, const int64_t * v_idxs,
 +        const so_rope_params rope, const float eps, const int n_vec) {
++    ggml_cuda_pdl_sync();
 +    const int lane = threadIdx.x % 32;
 +    const int i    = blockIdx.x*8 + threadIdx.x/32;
 +    if (i >= n_vec) {
@@ -4225,6 +4231,7 @@ index 000000000..2665483bc
 +static __global__ void __launch_bounds__(1024) smallops_norm_add_norm_u4(
 +        const float * x, const float * w1, const float * res, const float * w2, float * sum, u4_act<P> * act,
 +        const float eps1, const float eps2, const int nu, const int ncg, const int n_rows, const __grid_constant__ u4_first first) {
++    ggml_cuda_pdl_sync();
 +    const int lane = threadIdx.x, u = threadIdx.y, row = blockIdx.x;
 +    if (row >= n_rows) {
 +        u4_prefetch(first, ((row - n_rows)*nu + u)*32 + lane);
@@ -4278,6 +4285,7 @@ index 000000000..2665483bc
 +static __global__ void smallops_attn_combine_u4(
 +        const float4 * parts, const float2 * meta, const float4 * gate, const float * lora_a, u4_act<P> * act,
 +        const int n_rows, const int n_chunks, const int ncg) {
++    ggml_cuda_pdl_sync();
 +    const int lane = threadIdx.x, warp = threadIdx.y, head0 = blockIdx.x*8;
 +    __shared__ float4 x[8][32];
 +    if (head0 + warp < n_rows*2*SO_HEADS) {
