@@ -24,11 +24,12 @@ if [[ ! -d llama.cpp/.git ]]; then
   git -C llama.cpp.tmp -c advice.detachedHead=false -c core.autocrlf=false checkout -q FETCH_HEAD
   mv llama.cpp.tmp llama.cpp
 fi
-sum=$(sha256sum < patches/glimmer-turbo.patch)
+sum=$(cat patches/glimmer-turbo.patch patches/glimmer-w8-attn.patch | sha256sum | cut -d' ' -f1)
 if [[ $(cat llama.cpp/.glimmer-turbo 2>/dev/null) != "$sum" ]]; then
-  echo "== applying the patch"
+  echo "== applying the patches"
   git -C llama.cpp reset -q --hard "$LLAMA_COMMIT"; git -C llama.cpp clean -fdq -e build
   git -C llama.cpp apply --whitespace=nowarn ../patches/glimmer-turbo.patch
+  git -C llama.cpp apply --whitespace=nowarn ../patches/glimmer-w8-attn.patch
   echo "$sum" > llama.cpp/.glimmer-turbo
 fi
 echo "== building with $JOBS jobs (the CUDA kernels take 5 to 20 minutes the first time)"
