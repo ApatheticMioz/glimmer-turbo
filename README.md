@@ -90,6 +90,7 @@ Already have the two model files? `MODELS=/path/to/folder ./install.sh`, and the
 | `PORT` | 8080 | |
 | `TREE` | 1 | 0 uses a plain chain of drafts instead of a tree |
 | `MODELS` | `./models` | folder of the model files |
+| `GLIMMER_ATTN_W8` | 0 | 1 uses a different attention schedule for long contexts (by ApatheticMioz), same output. Measured 1 to 4 % faster on two other RTX 3090s and 2 to 6 % slower on mine, so try both |
 
 Anything else goes to llama-server, for example `./run.sh --lora adapter.gguf --host 0.0.0.0`. There is no password by
 default, so add `--api-key` before opening it to a network.
