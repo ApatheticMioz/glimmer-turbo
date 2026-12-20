@@ -4036,10 +4036,10 @@ index 000000000..ed74222ba
 +}
 diff --git a/ggml/src/ggml-cuda/smallops-kernels.cuh b/ggml/src/ggml-cuda/smallops-kernels.cuh
 new file mode 100644
-index 000000000..b50c66558
+index 000000000..2665483bc
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/smallops-kernels.cuh
-@@ -0,0 +1,254 @@
+@@ -0,0 +1,255 @@
 +#pragma once
 +
 +#include "smallops-fattn.cuh"
@@ -4175,6 +4175,7 @@ index 000000000..b50c66558
 +static __global__ void smallops_norm_add_norm(
 +        const float4 * x, const float4 * w1, const float4 * res, const float4 * w2, float4 * sum, float4 * out,
 +        const float eps1, const float eps2, const int n4) {
++    ggml_cuda_pdl_sync();
 +    constexpr int vpt = 2;
 +    const int tid = threadIdx.x;
 +    const int64_t row = (int64_t) blockIdx.x*n4;
